@@ -809,11 +809,24 @@ window.UtsavStore = (function () {
     const s = getState();
     const f = s.festivals.find(x => x.id === festivalId);
     if (!f) return { ok: false, error: 'Festival not found.' };
-    Object.assign(f, {
+    const nextPatch = {
       ...patch,
       upiId: cleanUpi,
       upiPayeeName: cleanPayee
-    });
+    };
+    if (patch.name && String(patch.name).trim() !== f.name) {
+      const baseSlug = String(patch.name)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 55) || `utsav-${String(f.id).replace(/[^a-z0-9]/gi, '').slice(0, 8)}`;
+      const conflict = s.festivals.some(x => x.id !== f.id && x.publicSlug === baseSlug);
+      nextPatch.publicSlug = conflict
+        ? `${baseSlug}-${String(f.id).replace(/[^a-z0-9]/gi, '').slice(0, 6)}`
+        : baseSlug;
+    }
+    Object.assign(f, nextPatch);
     save();
     return { ok: true, festival: f };
   }

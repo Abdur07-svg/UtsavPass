@@ -45,7 +45,8 @@ window.UtsavPages.settings = (function () {
           <div class="card-body form-grid">
             <div class="form-group span-full">
               <label class="form-label">Festival Full Name <span class="req">*</span></label>
-              <input type="text" name="name" class="form-control" required value="${escapeHtml(fest.name)}">
+              <input type="text" name="name" id="settings-fest-name" class="form-control" required value="${escapeHtml(fest.name)}">
+              <span class="form-hint" id="settings-live-slug-hint">Live URL slug: <code class="mono">?festival=${escapeHtml(fest.publicSlug || '')}</code> (auto-updates when Festival Full Name is renamed)</span>
             </div>
             <div class="form-group">
               <label class="form-label">Short Label <span class="req">*</span></label>
@@ -163,6 +164,18 @@ window.UtsavPages.settings = (function () {
     if (upiPreview && upiPreview.ok) {
       const qrCan = container.querySelector('#settings-upi-qr-preview');
       if (qrCan) window.UtsavQR.renderToCanvas(qrCan, upiPreview.uri, { size: 88 });
+    }
+
+    const nameInput = container.querySelector('#settings-fest-name');
+    const slugHintEl = container.querySelector('#settings-live-slug-hint');
+    if (nameInput && slugHintEl) {
+      nameInput.addEventListener('input', () => {
+        const typed = nameInput.value.trim();
+        const previewSlug = typed === fest.name
+          ? (fest.publicSlug || '')
+          : (typed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 55) || fest.publicSlug || '');
+        slugHintEl.innerHTML = `Live URL slug: <code class="mono">?festival=${escapeHtml(previewSlug)}</code> (auto-updates when Festival Full Name is saved)`;
+      });
     }
 
     container.querySelector('#settings-form').addEventListener('submit', async (e) => {
