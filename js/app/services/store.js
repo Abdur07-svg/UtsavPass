@@ -591,6 +591,62 @@ window.UtsavStore = (function () {
     return { ok: true, session: payload.session, festival: payload.festival };
   }
 
+  async function loadOwnDeskStats(festivalId, operatorId) {
+    if (!festivalId || !operatorId) {
+      return { totalRegistrations: 0, totalCollected: 0, recent: [] };
+    }
+
+    if (isDemoMode()) {
+      const s = getState();
+      const myRegs = s.registrations.filter(r => r.festivalId === festivalId && r.operatorId === operatorId);
+      const uniqueParts = new Set(myRegs.map(r => r.participantId));
+      const myRegIds = new Set(myRegs.map(r => r.id));
+      const totalCollected = s.payments
+        .filter(p => p.festivalId === festivalId && myRegIds.has(p.registrationId) && p.status === 'paid')
+        .reduce((acc, p) => acc + Number(p.amount || 0), 0);
+      const recent = [];
+      const seenParts = new Set();
+      for (const r of myRegs) {
+        if (seenParts.has(r.participantId)) continue;
+        seenParts.add(r.participantId);
+        const pt = s.participants.find(p => p.id === r.participantId);
+        recent.push({
+          regNumber: r.regNumber,
+          participantName: pt?.name || 'Participant',
+          bibNumber: pt?.bibNumber || '',
+          totalPaid: myRegs.filter(x => x.participantId === r.participantId && x.paymentStatus === 'paid').reduce((a, x) => a + Number(x.feeSnapshot || 0), 0),
+          paymentStatus: r.paymentStatus,
+          createdAt: r.createdAt
+        });
+        if (recent.length >= 5) break;
+      }
+      return { totalRegistrations: uniqueParts.size, totalCollected, recent };
+    }
+
+    const sb = window.UtsavSupabase;
+    const res = await sb.select(
+      'registrations',
+      `select=id,receipt_number,total_fee_expected,total_fee_paid,is_payment_complete,created_at,participants(name_en,participant_id)&festival_id=eq.${encodeURIComponent(festivalId)}&operator_id=eq.${encodeURIComponent(operatorId)}&order=created_at.desc`,
+      { scope: 'operator' }
+    );
+    if (!res.ok || !Array.isArray(res.data)) {
+      return { totalRegistrations: 0, totalCollected: 0, recent: [] };
+    }
+    const rows = res.data;
+    const totalCollected = rows.reduce((sum, r) => sum + Number(r.total_fee_paid || 0), 0);
+    const recent = rows.slice(0, 5).map(r => ({
+      regNumber: r.receipt_number,
+      participantName: r.participants?.name_en || 'Participant',
+      bibNumber: r.participants?.participant_id || '',
+      totalPaid: Number(r.total_fee_paid || 0),
+      paymentStatus: Number(r.total_fee_expected || 0) === 0
+        ? 'not_required'
+        : (r.is_payment_complete ? 'paid' : 'pending'),
+      createdAt: r.created_at
+    }));
+    return { totalRegistrations: rows.length, totalCollected, recent };
+  }
+
   // ---- Public Live Results Token-Bound Loader (Zero PII) ----
   async function resolvePublicLivePortal(slug, secret = null) {
     const cleanSlug = String(slug || '').trim();
@@ -1760,6 +1816,7 @@ window.UtsavStore = (function () {
     initControllerSession,
     loadFestivalDataFromSupabase,
     validateOperatorToken,
+    loadOwnDeskStats,
     resolvePublicLivePortal,
     load,
     save,

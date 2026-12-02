@@ -11,6 +11,8 @@ window.UtsavOperatorDesk = (function () {
 
   let activeSession = null;
   let activeFest = null;
+  let deskStats = { totalRegistrations: 0, totalCollected: 0, recent: [] };
+  let showRecentList = false;
   let rawToken = '';
   let step = 1;
   let compSearch = '';
@@ -107,6 +109,7 @@ window.UtsavOperatorDesk = (function () {
 
     activeSession = res.session;
     activeFest = res.festival;
+    deskStats = await window.UtsavStore.loadOwnDeskStats(activeFest.id, activeSession.operatorId);
 
     if (festBadge) festBadge.textContent = activeFest.shortName || activeFest.name;
     if (opBadge) {
@@ -228,14 +231,36 @@ window.UtsavOperatorDesk = (function () {
       ? `<div style="margin-bottom:10px; padding:8px 12px; border-radius:var(--radius-sm); background:var(--warning-subtle); color:var(--warning-text); font-size:0.75rem;"><strong>LOCAL DEMO DESK:</strong> Offline preview data only.</div>`
       : '';
 
-    // Strict Operator Isolation: Fixed read-only identity badge ONLY — zero operator switcher dropdown!
+    // Strict Operator Isolation: Fixed read-only identity badge + own-desk live count ONLY — zero operator switcher!
     const headerStrip = demoWarn + `
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; padding:8px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle);">
-        <div style="font-size:0.8125rem;">
-          <span style="color:var(--text-muted);">Assigned Desk:</span>
-          <strong>${escapeHtml(activeSession.operatorName)} (${escapeHtml(activeSession.operatorCode)})</strong>
+      <div style="margin-bottom:12px; padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div style="font-size:0.8125rem;">
+            <span style="color:var(--text-muted);">Assigned Desk:</span>
+            <strong>${escapeHtml(activeSession.operatorName)} (${escapeHtml(activeSession.operatorCode)})</strong>
+          </div>
+          <span class="badge badge-success"><span class="badge-dot"></span>Locked Session</span>
         </div>
-        <span class="badge badge-success"><span class="badge-dot"></span>Locked Session</span>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--border-subtle);">
+          <div style="display:flex; align-items:center; gap:14px; font-size:0.8125rem;">
+            <span><span style="color:var(--text-muted);">My Registrations:</span> <strong id="desk-own-reg-count" class="tabular-nums">${deskStats.totalRegistrations}</strong></span>
+            <span><span style="color:var(--text-muted);">Collected:</span> <strong class="tabular-nums">${formatCurrency(deskStats.totalCollected)}</strong></span>
+          </div>
+          ${deskStats.recent.length > 0 ? `<button type="button" id="desk-toggle-recent" class="btn btn-sm btn-secondary" style="min-height:28px; padding:2px 10px; font-size:0.75rem;">${showRecentList ? 'Hide Recent' : 'Recent (' + deskStats.recent.length + ')'}</button>` : ''}
+        </div>
+        ${showRecentList && deskStats.recent.length > 0 ? `
+          <div style="display:flex; flex-direction:column; gap:6px; padding-top:6px;">
+            ${deskStats.recent.map(it => `
+              <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; padding:6px 8px; border-radius:var(--radius-sm); background:var(--bg-surface); border:1px solid var(--border-subtle);">
+                <div>
+                  <strong>${escapeHtml(it.participantName)}</strong>
+                  <span class="mono" style="color:var(--text-muted);"> · ${escapeHtml(it.bibNumber || it.regNumber)}</span>
+                </div>
+                ${statusBadge(it.paymentStatus)}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
       </div>
       <div class="wizard-stepper">
         ${stepsMeta.map((lbl, idx) => {
@@ -592,6 +617,7 @@ window.UtsavOperatorDesk = (function () {
           return;
         }
         draft.receipt = res;
+        deskStats = await window.UtsavStore.loadOwnDeskStats(fest.id, activeSession.operatorId);
         step = 4;
         render();
         toast(
@@ -648,6 +674,22 @@ window.UtsavOperatorDesk = (function () {
         draft.name = ''; draft.phone = ''; draft.ageCategoryId = ''; draft.village = '';
         draft.selectedIds.clear(); draft.transactionRef = ''; draft.receipt = null;
         step = 1;
+        render();
+      });
+    }
+
+    const toggleRecentBtn = root.querySelector('#desk-toggle-recent');
+    if (toggleRecentBtn) {
+      toggleRecentBtn.addEventListener('click', () => {
+        const dn = root.querySelector('#desk-name');
+        const dp = root.querySelector('#desk-phone');
+        const dv = root.querySelector('#desk-village');
+        if (dn) draft.name = dn.value;
+        if (dp) draft.phone = dp.value;
+        if (dv) draft.village = dv.value;
+        const pr = root.querySelector('#desk-pay-ref');
+        if (pr) draft.transactionRef = pr.value;
+        showRecentList = !showRecentList;
         render();
       });
     }
