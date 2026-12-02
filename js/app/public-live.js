@@ -11,7 +11,7 @@ window.UtsavPublicLive = (function () {
   let bundle = null;
   let slug = '';
   let secret = '';
-  let filter = { competitionId: 'all', categoryId: 'all', search: '' };
+  let filter = { competitionId: 'all', categoryId: 'all', search: '', schedule: 'all' };
 
   async function init() {
     window.UtsavStore.setTheme(window.UtsavStore.getTheme());
@@ -122,15 +122,110 @@ window.UtsavPublicLive = (function () {
 
     const winners = filtered.filter(r => r.rank && r.rank <= 3).slice(0, 3);
 
+    const eventStatuses = comps.map(c => {
+      const compResCount = Math.max(
+        Number(c.published_results_count || 0),
+        published.filter(r => r.competition_id === c.id).length
+      );
+      const heatsCount = Number(c.heats_count || 0);
+      const pubHeats = Number(c.published_heats_count || 0);
+      const catsForComp = allCats.filter(ct => ct.competition_id === c.id);
+
+      let state = 'upcoming';
+      let label = 'Upcoming';
+      let badgeClass = 'badge-neutral';
+      if (compResCount > 0 && (heatsCount === 0 || pubHeats >= heatsCount)) {
+        state = 'published';
+        label = 'Results Published';
+        badgeClass = 'badge-success';
+      } else if (compResCount > 0) {
+        state = 'ongoing';
+        label = 'In Progress';
+        badgeClass = 'badge-warning';
+      } else if (heatsCount > 0) {
+        state = 'ready';
+        label = 'Heats Ready';
+        badgeClass = 'badge-accent';
+      }
+
+      return {
+        comp: c,
+        catsForComp,
+        compResCount,
+        heatsCount,
+        pubHeats,
+        state,
+        label,
+        badgeClass,
+        isRemaining: state !== 'published'
+      };
+    });
+
+    const totalEvents = eventStatuses.length;
+    const publishedEvents = eventStatuses.filter(e => e.state === 'published').length;
+    const remainingEvents = eventStatuses.filter(e => e.isRemaining).length;
+    const visibleSchedule = eventStatuses.filter(e => {
+      if (filter.schedule === 'remaining') return e.isRemaining;
+      if (filter.schedule === 'published') return e.state === 'published';
+      return true;
+    });
+
     root.innerHTML = `
+      <div class="card" id="live-schedule-card" style="margin-bottom:16px;">
+        <div class="card-header" style="flex-wrap:wrap; gap:10px;">
+          <div>
+            <h3 class="card-title">Event Schedule & Remaining Games</h3>
+            <p class="card-subtitle">${publishedEvents} of ${totalEvents} completed · ${remainingEvents} remaining / upcoming</p>
+          </div>
+          <div class="chips-scroller">
+            <button type="button" class="filter-chip ${filter.schedule === 'all' ? 'active' : ''}" data-live-sched-filter="all">All (${totalEvents})</button>
+            <button type="button" class="filter-chip ${filter.schedule === 'remaining' ? 'active' : ''}" data-live-sched-filter="remaining">Remaining (${remainingEvents})</button>
+            <button type="button" class="filter-chip ${filter.schedule === 'published' ? 'active' : ''}" data-live-sched-filter="published">Published (${publishedEvents})</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${visibleSchedule.length === 0 ? `
+            <div style="text-align:center; padding:16px; color:var(--text-secondary); font-size:0.875rem;">
+              No competitions match this schedule filter.
+            </div>
+          ` : `
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px;">
+              ${visibleSchedule.map(ev => {
+                const c = ev.comp;
+                const gLabel = c.gender_rule === 'male' ? 'Boys / Men' : c.gender_rule === 'female' ? 'Girls / Women' : 'All Genders';
+                const divNames = ev.catsForComp.map(ct => ct.name).slice(0, 3).join(', ') + (ev.catsForComp.length > 3 ? ` +${ev.catsForComp.length - 3}` : '');
+                const metaParts = [c.category_group || 'Event', gLabel, c.schedule_time, c.venue_spot].filter(Boolean);
+                const isSelected = filter.competitionId === c.id;
+                return `
+                  <button type="button" data-live-pick-comp="${c.id}" style="text-align:left; padding:12px; border-radius:var(--radius-md); border:1px solid ${isSelected ? 'var(--accent)' : 'var(--border-subtle)'}; background:${isSelected ? 'var(--accent-subtle, var(--bg-surface-subtle))' : 'var(--bg-surface-subtle)'}; cursor:pointer; display:flex; flex-direction:column; gap:6px;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; width:100%;">
+                      <div style="font-weight:600; font-size:0.875rem; color:var(--text-primary);">
+                        ${escapeHtml(c.name)}
+                        ${c.name_bn && c.name_bn !== c.name ? `<div style="font-size:0.75rem; font-weight:500; color:var(--text-secondary);">${escapeHtml(c.name_bn)}</div>` : ''}
+                      </div>
+                      <span class="badge ${ev.badgeClass}" style="flex-shrink:0;">${ev.label}</span>
+                    </div>
+                    <div style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(metaParts.join(' · '))}</div>
+                    ${divNames ? `<div style="font-size:0.75rem; color:var(--text-muted);">Divisions: ${escapeHtml(divNames)}</div>` : ''}
+                    <div style="font-size:0.75rem; font-weight:600; color:${ev.state === 'published' ? 'var(--success-text, var(--success))' : 'var(--text-secondary)'}; margin-top:2px;">
+                      ${ev.compResCount > 0 ? `${ev.compResCount} result row(s) live` : (ev.heatsCount > 0 ? `${ev.heatsCount} heat(s) scheduled — results awaiting` : 'Scheduled — yet to start')}
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom:16px;">
         <div class="card-body" style="padding:12px 14px;">
           <div class="form-grid-3">
             <div class="form-group">
               <label class="form-label">Competition</label>
               <select id="live-sel-comp" class="form-select">
-                <option value="all">All Published Competitions</option>
-                ${comps.map(c => `<option value="${c.id}" ${filter.competitionId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                <option value="all">All Competitions (${comps.length})</option>
+                ${eventStatuses.map(ev => `<option value="${ev.comp.id}" ${filter.competitionId === ev.comp.id ? 'selected' : ''}>${escapeHtml(ev.comp.name)} (${ev.label})</option>`).join('')}
               </select>
             </div>
             <div class="form-group">
@@ -244,6 +339,22 @@ window.UtsavPublicLive = (function () {
         `}
       </div>
     `;
+
+    root.querySelectorAll('[data-live-sched-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filter.schedule = btn.dataset.liveSchedFilter;
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-live-pick-comp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const picked = btn.dataset.livePickComp;
+        filter.competitionId = filter.competitionId === picked ? 'all' : picked;
+        filter.categoryId = 'all';
+        render();
+      });
+    });
 
     root.querySelector('#live-sel-comp').addEventListener('change', (e) => { filter.competitionId = e.target.value; filter.categoryId = 'all'; render(); });
     root.querySelector('#live-sel-cat').addEventListener('change', (e) => { filter.categoryId = e.target.value; render(); });

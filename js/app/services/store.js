@@ -704,8 +704,28 @@ window.UtsavStore = (function () {
           reference_date: fest.referenceDate,
           last_updated: fest.lastLiveUpdate
         },
-        competitions: comps.map(c => ({ id: c.id, name: c.name })),
-        categories: cats.map(ct => ({ id: ct.id, competition_id: ct.competitionId, name: ct.name })),
+        competitions: comps.map(c => {
+          const compHeats = heats.filter(h => h.competitionId === c.id);
+          const compPublished = publishedRows.filter(r => r.competition_id === c.id);
+          const compPubHeats = new Set(
+            state.results
+              .filter(r => r.festivalId === fest.id && r.competitionId === c.id && r.workflowState === 'published')
+              .map(r => r.heatId)
+          );
+          return {
+            id: c.id,
+            name: c.name,
+            name_bn: c.nameBn || '',
+            category_group: c.categoryGroup || 'Sports',
+            gender_rule: c.genderRule || 'all',
+            schedule_time: c.scheduleTime || '',
+            venue_spot: c.venueSpot || '',
+            heats_count: compHeats.length,
+            published_heats_count: compPubHeats.size,
+            published_results_count: compPublished.length
+          };
+        }),
+        categories: cats.map(ct => ({ id: ct.id, competition_id: ct.competitionId, name: ct.name, gender: ct.gender || 'all' })),
         results: publishedRows
       };
     }
