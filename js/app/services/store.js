@@ -1,0 +1,1775 @@
+/**
+ * UtsavPass Data Store & Business Logic Service
+ * Supports TWO strictly separated modes:
+ *   1. Production Mode ('supabase'): Authenticated Supabase Auth + PostgreSQL RLS + RPCs.
+ *      Zero localStorage database persistence, zero silent mock fallback.
+ *   2. Explicit Local Demo Mode ('demo'): Isolated sample data preview ONLY when explicitly
+ *      configured or opted-in via UI button (with prominent demo warning banner).
+ */
+window.UtsavStore = (function () {
+  const DEMO_STORAGE_KEY = 'utsavpass_demo_state_v3';
+  const DEMO_OPTIN_KEY = 'utsavpass_explicit_demo_enabled';
+  const THEME_KEY = 'utsavpass_theme';
+  const SIDEBAR_KEY = 'utsavpass_sidebar_collapsed';
+
+  let state = null;
+  let activeOperatorToken = null;
+  const listeners = new Set();
+
+  function emptyState() {
+    return {
+      activeFestivalId: null,
+      currentUser: null,
+      festivals: [],
+      competitions: [],
+      categories: [],
+      ageCategories: [],
+      operators: [],
+      participants: [],
+      registrations: [],
+      phases: [],
+      heats: [],
+      results: [],
+      resultHistory: [],
+      payments: [],
+      notifications: [],
+      activitySeries: []
+    };
+  }
+
+  function getAppMode() {
+    const cfg = window.UTSAVPASS_CONFIG || {};
+    if (cfg.MODE === 'demo') return 'demo';
+    try {
+      const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+      if (cfg.ALLOW_EXPLICIT_DEMO_MODE && storage && storage.getItem(DEMO_OPTIN_KEY) === 'true') {
+        return 'demo';
+      }
+    } catch (_) {}
+    if (window.UtsavSupabase && window.UtsavSupabase.isConfigured()) {
+      return 'supabase';
+    }
+    return 'unconfigured';
+  }
+
+  function enableExplicitDemoMode() {
+    const cfg = window.UTSAVPASS_CONFIG || {};
+    if (!cfg.ALLOW_EXPLICIT_DEMO_MODE && cfg.MODE !== 'demo') {
+      return { ok: false, error: 'Demo mode is disabled in this production deployment.' };
+    }
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(DEMO_OPTIN_KEY, 'true');
+      }
+    } catch (_) {}
+    state = null;
+    load();
+    return { ok: true };
+  }
+
+  function disableExplicitDemoMode() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(DEMO_OPTIN_KEY);
+      }
+    } catch (_) {}
+    state = emptyState();
+  }
+
+  function isDemoMode() {
+    return getAppMode() === 'demo';
+  }
+
+  function load() {
+    if (!isDemoMode()) {
+      if (!state) state = emptyState();
+      return state;
+    }
+    try {
+      const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.festivals) && parsed.festivals.length > 0) {
+          state = parsed;
+          return state;
+        }
+      }
+    } catch (e) {
+      console.warn('Could not parse demo state, resetting:', e);
+    }
+    state = window.UtsavMockData.createInitialState();
+    save();
+    return state;
+  }
+
+  function save() {
+    if (isDemoMode() && state) {
+      try {
+        localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('Failed to persist demo state:', e);
+      }
+    }
+    listeners.forEach(fn => {
+      try { fn(state); } catch (_) {}
+    });
+  }
+
+  function subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  function resetDemoData() {
+    if (!isDemoMode()) {
+      return { ok: false, error: 'Reset Demo Data is only available in Local Demo Mode.' };
+    }
+    state = window.UtsavMockData.createInitialState();
+    save();
+    return { ok: true, state };
+  }
+
+  function getState() {
+    if (!state) {
+      if (isDemoMode()) load();
+      else state = emptyState();
+    }
+    return state;
+  }
+
+  // ---- Theme & UI Prefs ----
+  function getTheme() {
+    try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (_) { return 'light'; }
+  }
+
+  function setTheme(theme) {
+    const val = theme === 'dark' ? 'dark' : 'light';
+    try { localStorage.setItem(THEME_KEY, val); } catch (_) {}
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.setAttribute('data-theme', val);
+    }
+    return val;
+  }
+
+  function toggleTheme() {
+    return setTheme(getTheme() === 'dark' ? 'light' : 'dark');
+  }
+
+  function isSidebarCollapsed() {
+    try { return localStorage.getItem(SIDEBAR_KEY) === 'true'; } catch (_) { return false; }
+  }
+
+  function setSidebarCollapsed(flag) {
+    try { localStorage.setItem(SIDEBAR_KEY, flag ? 'true' : 'false'); } catch (_) {}
+  }
+
+  // ---- Production Supabase Initialization & Fetching ----
+  function mapFestivalRow(row) {
+    const s = row.settings || {};
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      shortName: s.short_name || row.description || row.name,
+      year: row.year,
+      referenceDate: row.reference_date,
+      venue: row.venue || '',
+      status: row.status,
+      maxCompetitionsPerParticipant: Number(row.max_competitions_per_participant || 3),
+      allowRegistration: typeof row.registration_open === 'boolean' ? row.registration_open : (s.allow_registration !== false),
+      defaultHeatCapacity: Number(row.default_heat_capacity || s.default_heat_size || 8),
+      advancementRule: row.advancement_rule || s.advancement_rule || 'top_3',
+      upiId: row.upi_id ?? s.upi_id ?? '',
+      upiPayeeName: row.upi_payee_name ?? s.upi_payee_name ?? '',
+      publicSlug: row.public_slug || '',
+      publicTokenRevoked: false,
+      lastLiveUpdate: row.updated_at || new Date().toISOString()
+    };
+  }
+
+  async function initControllerSession() {
+    if (isDemoMode()) {
+      load();
+      return { ok: true, mode: 'demo', user: state.currentUser, festivals: state.festivals };
+    }
+    if (getAppMode() === 'unconfigured') {
+      return { ok: false, reason: 'unconfigured', error: 'Supabase configuration is missing.' };
+    }
+
+    const sb = window.UtsavSupabase;
+    const sess = await sb.ensureSession('controller');
+    if (!sess || !sess.user) {
+      return { ok: false, reason: 'unauthenticated', error: 'Sign in required.' };
+    }
+
+    // Authoritative role check strictly from festival_members table (never profile.default_role or localStorage)
+    const memRes = await sb.select(
+      'festival_members',
+      `select=festival_id,role,is_active,festivals(*)&profile_id=eq.${encodeURIComponent(sess.user.id)}&is_active=eq.true`,
+      { scope: 'controller' }
+    );
+    if (!memRes.ok) {
+      return { ok: false, reason: 'error', error: memRes.error || 'Failed to verify festival permissions.' };
+    }
+
+    const memberships = Array.isArray(memRes.data) ? memRes.data : [];
+    const controllerMemberships = memberships.filter(m => m.role === 'main_controller' && m.festivals);
+
+    if (controllerMemberships.length === 0) {
+      return {
+        ok: false,
+        reason: 'forbidden',
+        error: 'Access Denied: Only active Main Controllers assigned in festival_members can open the Control Plane.'
+      };
+    }
+
+    const profRes = await sb.select(
+      'profiles',
+      `select=id,email,full_name&id=eq.${encodeURIComponent(sess.user.id)}`,
+      { scope: 'controller' }
+    );
+    const prof = (profRes.ok && profRes.data && profRes.data[0]) || {};
+    const displayName = prof.full_name || sess.user.user_metadata?.full_name || sess.user.email || 'Main Controller';
+    const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || 'MC';
+
+    const fests = controllerMemberships.map(m => mapFestivalRow(m.festivals));
+    const prevActive = state?.activeFestivalId;
+    const nextFestId = fests.some(f => f.id === prevActive) ? prevActive : fests[0].id;
+
+    state = {
+      ...emptyState(),
+      activeFestivalId: nextFestId,
+      festivals: fests,
+      currentUser: {
+        id: sess.user.id,
+        name: displayName,
+        email: prof.email || sess.user.email || '',
+        role: 'Main Controller',
+        initials
+      }
+    };
+
+    const loadRes = await loadFestivalDataFromSupabase(nextFestId);
+    if (!loadRes.ok) {
+      return { ok: false, reason: 'error', error: loadRes.error };
+    }
+    return { ok: true, mode: 'supabase', user: state.currentUser, festivals: state.festivals };
+  }
+
+  async function loadFestivalDataFromSupabase(festivalId) {
+    const sb = window.UtsavSupabase;
+    const fid = encodeURIComponent(festivalId);
+
+    const [
+      festRes,
+      compRes,
+      catRes,
+      acRes,
+      opRes,
+      tokRes,
+      pubTokRes,
+      partRes,
+      regRes,
+      rcRes,
+      phaseRes,
+      heatRes,
+      hpRes,
+      resRes,
+      rhRes,
+      payRes
+    ] = await Promise.all([
+      sb.select('festivals', `select=*&id=eq.${fid}`),
+      sb.select('competitions', `select=*&festival_id=eq.${fid}&order=display_order.asc,name.asc`),
+      sb.select('categories', `select=*&festival_id=eq.${fid}&order=display_order.asc,min_age.asc`),
+      sb.select('age_categories', `select=*&festival_id=eq.${fid}&is_active=eq.true&order=display_order.asc,min_age.asc`),
+      sb.select('operators', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('operator_tokens', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('public_tokens', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('participants', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('registrations', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('registration_competitions', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('phases', `select=*&festival_id=eq.${fid}&order=phase_number.asc`),
+      sb.select('heats', `select=*&festival_id=eq.${fid}&order=heat_number.asc`),
+      sb.select('heat_participants', `select=*&festival_id=eq.${fid}&order=lane_number.asc`),
+      sb.select('results', `select=*&festival_id=eq.${fid}&order=rank.asc.nullslast`),
+      sb.select('result_history', `select=*&festival_id=eq.${fid}&order=created_at.desc`),
+      sb.select('payments', `select=*&festival_id=eq.${fid}&order=created_at.desc`)
+    ]);
+
+    const firstErr = [festRes, compRes, catRes, acRes, opRes, tokRes, partRes, regRes, rcRes, payRes].find(r => !r.ok);
+    if (firstErr) {
+      return { ok: false, error: firstErr.error || 'Failed to load festival data from Supabase.' };
+    }
+
+    if (festRes.data && festRes.data[0]) {
+      const mappedFest = mapFestivalRow(festRes.data[0]);
+      const pubTok = (pubTokRes.data || [])[0];
+      if (pubTok) {
+        mappedFest.publicSlug = pubTok.token_slug || mappedFest.publicSlug;
+        mappedFest.publicTokenRevoked = Boolean(pubTok.is_revoked);
+      }
+      const fIdx = state.festivals.findIndex(f => f.id === festivalId);
+      if (fIdx >= 0) state.festivals[fIdx] = mappedFest;
+      else state.festivals.push(mappedFest);
+    }
+
+    state.competitions = (compRes.data || []).map(c => ({
+      id: c.id,
+      festivalId: c.festival_id,
+      code: c.code,
+      name: c.name,
+      group: c.category_group || 'General',
+      status: c.is_active ? 'active' : 'completed',
+      isPaid: Boolean(c.is_paid),
+      feeAmount: Number(c.fee_amount || 0),
+      capacity: Number(c.max_participants || 50),
+      genderRule: c.gender_rule || 'all',
+      resultUnit: c.result_unit || 'time_seconds',
+      rankingOrder: c.ranking_order || 'asc',
+      scheduleTime: c.schedule_time || '',
+      venueSpot: c.venue_spot || ''
+    }));
+
+    state.categories = (catRes.data || []).map(cat => ({
+      id: cat.id,
+      festivalId: cat.festival_id,
+      competitionId: cat.competition_id,
+      code: cat.code,
+      name: cat.name,
+      minAge: Number(cat.min_age),
+      maxAge: Number(cat.max_age),
+      gender: cat.gender || 'all',
+      capacity: Number(cat.max_capacity || 30)
+    }));
+
+    state.ageCategories = (acRes.data || []).map(ac => ({
+      id: ac.id,
+      festivalId: ac.festival_id,
+      code: ac.code,
+      label: ac.label,
+      minAge: Number(ac.min_age),
+      maxAge: Number(ac.max_age)
+    }));
+
+    const tokensByOp = new Map();
+    (tokRes.data || []).forEach(t => {
+      if (!tokensByOp.has(t.operator_id)) tokensByOp.set(t.operator_id, []);
+      tokensByOp.get(t.operator_id).push(t);
+    });
+
+    state.operators = (opRes.data || []).map(op => {
+      const toks = tokensByOp.get(op.id) || [];
+      const activeTok = toks.find(t => !t.is_revoked && new Date(t.expires_at) > new Date());
+      const latestTok = activeTok || toks[0] || null;
+      let tokenStatus = 'revoked';
+      if (activeTok) tokenStatus = 'active';
+      else if (latestTok && !latestTok.is_revoked && new Date(latestTok.expires_at) <= new Date()) tokenStatus = 'expired';
+      return {
+        id: op.id,
+        festivalId: op.festival_id,
+        profileId: op.profile_id,
+        name: op.display_name,
+        deskCode: op.operator_code,
+        phone: op.phone_number || '',
+        tokenCode: latestTok ? `${latestTok.token_prefix}...` : 'NONE',
+        tokenStatus,
+        expiresAt: latestTok ? String(latestTok.expires_at).slice(0, 10) : '',
+        lastActive: latestTok?.last_used_at ? window.UtsavHelpers.formatDateTime(latestTok.last_used_at) : 'Never'
+      };
+    });
+
+    state.participants = (partRes.data || []).map(p => ({
+      id: p.id,
+      festivalId: p.festival_id,
+      bibNumber: p.participant_id,
+      name: p.name_en,
+      ageCategoryId: p.age_category_id || '',
+      ageCategory: p.age_category_label || (p.age ? `${p.age} yrs (Legacy)` : 'Configured Division'),
+      age: p.age,
+      dob: p.date_of_birth || null,
+      gender: p.gender,
+      phone: p.contact_phone || '',
+      village: p.village_en || ''
+    }));
+
+    const regsById = new Map((regRes.data || []).map(r => [r.id, r]));
+    state.registrations = (rcRes.data || []).map(rc => {
+      const hdr = regsById.get(rc.registration_id) || {};
+      return {
+        id: rc.id,
+        registrationHeaderId: rc.registration_id,
+        regNumber: hdr.receipt_number || rc.registration_id,
+        festivalId: rc.festival_id,
+        participantId: rc.participant_id,
+        competitionId: rc.competition_id,
+        categoryId: rc.category_id,
+        selectedAgeCategoryId: rc.selected_age_category_id,
+        operatorId: hdr.operator_id || null,
+        registeredAt: rc.created_at,
+        feeSnapshot: Number(rc.fee_amount || 0),
+        paymentStatus: rc.payment_status
+      };
+    });
+
+    state.phases = (phaseRes.data || []).map(ph => ({
+      id: ph.id,
+      festivalId: ph.festival_id,
+      competitionId: ph.competition_id,
+      categoryId: ph.category_id,
+      phaseNumber: ph.phase_number,
+      name: ph.name,
+      status: ph.status,
+      qualifiersCount: ph.qualifiers_rule_count || 3
+    }));
+
+    const lanesByHeat = new Map();
+    (hpRes.data || []).forEach(hp => {
+      if (!lanesByHeat.has(hp.heat_id)) lanesByHeat.set(hp.heat_id, []);
+      lanesByHeat.get(hp.heat_id).push({
+        lane: hp.lane_number,
+        heatParticipantId: hp.id,
+        registrationId: hp.registration_competition_id,
+        participantId: hp.participant_id
+      });
+    });
+
+    state.heats = (heatRes.data || []).map(h => ({
+      id: h.id,
+      festivalId: h.festival_id,
+      competitionId: h.competition_id,
+      categoryId: h.category_id,
+      phaseId: h.phase_id,
+      heatNumber: h.heat_number,
+      name: h.name,
+      status: h.status,
+      capacity: 10,
+      lanes: lanesByHeat.get(h.id) || []
+    }));
+
+    state.results = (resRes.data || []).map(r => ({
+      id: r.id,
+      festivalId: r.festival_id,
+      competitionId: r.competition_id,
+      categoryId: r.category_id,
+      phaseId: r.phase_id,
+      heatId: r.heat_id,
+      participantId: r.participant_id,
+      rawValue: r.raw_value || '',
+      numericValue: r.numeric_value !== null ? Number(r.numeric_value) : null,
+      status: r.status,
+      rank: r.rank,
+      isTied: Boolean(r.is_tied),
+      workflowState: r.is_published ? 'published' : (r.is_finalized ? 'finalized' : 'draft'),
+      updatedAt: r.updated_at
+    }));
+
+    state.resultHistory = (rhRes.data || []).map(rh => ({
+      id: rh.id,
+      festivalId: rh.festival_id,
+      resultId: rh.result_id,
+      participantName: rh.participant_id,
+      competitionName: '',
+      oldValue: rh.old_raw_value || '—',
+      newValue: rh.new_raw_value || '—',
+      oldRank: rh.old_rank,
+      newRank: rh.new_rank,
+      reason: rh.change_reason,
+      actor: rh.changed_by || 'Controller',
+      timestamp: rh.created_at
+    }));
+
+    state.payments = (payRes.data || []).map(p => {
+      const hdr = regsById.get(p.registration_id) || {};
+      return {
+        id: p.id,
+        festivalId: p.festival_id,
+        registrationId: p.registration_competition_id,
+        registrationHeaderId: p.registration_id,
+        regNumber: hdr.receipt_number || p.registration_id,
+        participantId: p.participant_id,
+        competitionId: p.competition_id,
+        amount: Number(p.amount || 0),
+        method: p.payment_method,
+        status: p.status,
+        transactionRef: p.transaction_ref || '',
+        payeeUpiId: p.payee_upi_id || '',
+        collectedBy: p.collected_by_label || null,
+        collectedAt: p.collected_at || null,
+        refundedBy: p.refunded_by || null,
+        refundedAt: p.refunded_at || null,
+        createdAt: p.created_at,
+        notes: p.notes || ''
+      };
+    });
+
+    save();
+    return { ok: true };
+  }
+
+  // ---- Strict Operator Desk Session Validation ----
+  async function validateOperatorToken(rawToken) {
+    const cleanToken = String(rawToken || '').trim();
+    if (!cleanToken) {
+      return { ok: false, reason: 'missing_token', error: 'Access Denied: Operator desk token is required in the URL.' };
+    }
+
+    if (isDemoMode()) {
+      load();
+      const op = state.operators.find(o => o.tokenCode === cleanToken) || null;
+      if (!op) {
+        return { ok: false, reason: 'denied', error: 'Access Denied: Invalid operator desk token.' };
+      }
+      if (op.tokenStatus !== 'active') {
+        return { ok: false, reason: 'denied', error: `Access Denied: Operator token is ${op.tokenStatus}.` };
+      }
+      if (op.expiresAt && new Date(op.expiresAt + 'T23:59:59') < new Date()) {
+        return { ok: false, reason: 'denied', error: 'Access Denied: This operator desk token has expired.' };
+      }
+      const fest = state.festivals.find(f => f.id === op.festivalId);
+      if (!fest) {
+        return { ok: false, reason: 'denied', error: 'Access Denied: Assigned festival not found.' };
+      }
+      activeOperatorToken = cleanToken;
+      state.activeFestivalId = fest.id;
+      return {
+        ok: true,
+        session: {
+          userId: 'demo_operator_' + op.id,
+          festivalId: fest.id,
+          operatorId: op.id,
+          operatorCode: op.deskCode,
+          operatorName: op.name,
+          role: 'registration_operator',
+          permissions: ['register_participant', 'collect_payment', 'view_own_desk_registrations']
+        },
+        festival: fest
+      };
+    }
+
+    if (getAppMode() === 'unconfigured') {
+      return { ok: false, reason: 'unconfigured', error: 'Supabase configuration is missing.' };
+    }
+
+    const sb = window.UtsavSupabase;
+    const sess = await sb.ensureSession('operator');
+    if (!sess || !sess.user) {
+      return { ok: false, reason: 'unauthenticated', error: 'Operator authentication required.' };
+    }
+
+    const res = await sb.rpc('validate_operator_desk_session', { p_raw_token: cleanToken }, { scope: 'operator' });
+    if (!res.ok) {
+      return { ok: false, reason: 'denied', error: res.error || 'Access Denied: Token validation failed.' };
+    }
+
+    const payload = res.data || {};
+    if (!payload.ok) {
+      return { ok: false, reason: payload.code || 'denied', error: payload.error || 'Access Denied.' };
+    }
+
+    activeOperatorToken = cleanToken;
+    state = {
+      ...emptyState(),
+      activeFestivalId: payload.festival.id,
+      festivals: [payload.festival],
+      competitions: payload.competitions || [],
+      categories: payload.categories || [],
+      ageCategories: payload.ageCategories || [],
+      operators: [{
+        id: payload.session.operatorId,
+        festivalId: payload.festival.id,
+        name: payload.session.operatorName,
+        deskCode: payload.session.operatorCode,
+        tokenStatus: 'active'
+      }],
+      currentUser: {
+        id: payload.session.userId,
+        name: payload.session.operatorName,
+        role: payload.session.role
+      }
+    };
+
+    return { ok: true, session: payload.session, festival: payload.festival };
+  }
+
+  // ---- Public Live Results Token-Bound Loader (Zero PII) ----
+  async function resolvePublicLivePortal(slug, secret = null) {
+    const cleanSlug = String(slug || '').trim();
+    if (!cleanSlug) {
+      return { ok: false, reason: 'missing_slug', error: 'A valid festival live link (?festival=slug) is required.' };
+    }
+
+    if (isDemoMode()) {
+      load();
+      const fest = state.festivals.find(f => f.publicSlug === cleanSlug || f.code === cleanSlug);
+      if (!fest) {
+        return { ok: false, reason: 'denied', error: 'Invalid public live results link.' };
+      }
+      if (fest.publicTokenRevoked) {
+        return { ok: false, reason: 'denied', error: 'This public live results link has been revoked.' };
+      }
+      if (fest.publicTokenExpiresAt && new Date(fest.publicTokenExpiresAt + 'T23:59:59') < new Date()) {
+        return { ok: false, reason: 'denied', error: 'This public live results link has expired.' };
+      }
+      const comps = state.competitions.filter(c => c.festivalId === fest.id);
+      const cats = state.categories.filter(ct => ct.festivalId === fest.id);
+      const parts = state.participants.filter(p => p.festivalId === fest.id);
+      const heats = state.heats.filter(h => h.festivalId === fest.id);
+      const phases = state.phases.filter(ph => ph.festivalId === fest.id);
+      const publishedRows = state.results
+        .filter(r => r.festivalId === fest.id && r.workflowState === 'published')
+        .map(r => {
+          const p = parts.find(x => x.id === r.participantId);
+          const c = comps.find(x => x.id === r.competitionId);
+          const ct = cats.find(x => x.id === r.categoryId);
+          const ph = phases.find(x => x.id === r.phaseId);
+          const h = heats.find(x => x.id === r.heatId);
+          return {
+            result_id: r.id,
+            competition_id: r.competitionId,
+            competition_name: c?.name || '',
+            category_id: r.categoryId,
+            category_name: ct?.name || '',
+            phase_name: ph?.name || '',
+            heat_name: h?.name || '',
+            bib_number: p?.bibNumber || '',
+            participant_name: p?.name || '',
+            raw_value: r.rawValue,
+            rank: r.rank,
+            status: r.status,
+            is_tied: Boolean(r.isTied)
+          };
+        });
+      return {
+        ok: true,
+        festival: {
+          id: fest.id,
+          name: fest.name,
+          venue: fest.venue,
+          reference_date: fest.referenceDate,
+          last_updated: fest.lastLiveUpdate
+        },
+        competitions: comps.map(c => ({ id: c.id, name: c.name })),
+        categories: cats.map(ct => ({ id: ct.id, competition_id: ct.competitionId, name: ct.name })),
+        results: publishedRows
+      };
+    }
+
+    if (getAppMode() === 'unconfigured') {
+      return { ok: false, reason: 'unconfigured', error: 'Supabase configuration is missing.' };
+    }
+
+    const res = await window.UtsavSupabase.rpc(
+      'get_public_live_bundle',
+      { p_token_slug: cleanSlug, p_token_secret: secret || null },
+      { anonymous: true }
+    );
+    if (!res.ok) {
+      return { ok: false, reason: 'denied', error: res.error || 'Invalid or revoked public live results link.' };
+    }
+    return { ok: true, ...res.data };
+  }
+
+  // ---- Festival Scoping ----
+  function getFestivals() {
+    return getState().festivals;
+  }
+
+  function getActiveFestival() {
+    const s = getState();
+    return s.festivals.find(f => f.id === s.activeFestivalId) || s.festivals[0] || null;
+  }
+
+  async function setActiveFestival(festivalId) {
+    const s = getState();
+    if (!s.festivals.some(f => f.id === festivalId)) return { ok: false, error: 'Unauthorized festival.' };
+    s.activeFestivalId = festivalId;
+    if (!isDemoMode()) {
+      const res = await loadFestivalDataFromSupabase(festivalId);
+      if (!res.ok) return res;
+    } else {
+      save();
+    }
+    return { ok: true };
+  }
+
+  async function updateFestivalSettings(festivalId, patch) {
+    const cleanUpi = String(patch.upiId || '').trim();
+    const cleanPayee = String(patch.upiPayeeName || '').trim();
+
+    if (cleanUpi !== '') {
+      const upiCheck = window.UtsavHelpers.validateUpiId(cleanUpi);
+      if (!upiCheck.valid) return { ok: false, error: upiCheck.error };
+      const payeeCheck = window.UtsavHelpers.validatePayeeName(cleanPayee);
+      if (!payeeCheck.valid) return { ok: false, error: payeeCheck.error };
+    }
+
+    if (!isDemoMode()) {
+      const res = await window.UtsavSupabase.rpc('update_festival_payment_settings', {
+        p_festival_id: festivalId,
+        p_name: patch.name,
+        p_short_name: patch.shortName,
+        p_reference_date: patch.referenceDate,
+        p_venue: patch.venue || '',
+        p_upi_id: cleanUpi,
+        p_upi_payee_name: cleanPayee,
+        p_allow_registration: Boolean(patch.allowRegistration),
+        p_max_competitions: Number(patch.maxCompetitionsPerParticipant || 3),
+        p_default_heat_capacity: Number(patch.defaultHeatCapacity || 8),
+        p_advancement_rule: patch.advancementRule || 'top_3'
+      }, { scope: 'controller' });
+
+      if (!res.ok || !res.data?.festival) {
+        return { ok: false, error: res.error || 'Failed to save festival settings to Supabase.' };
+      }
+
+      const mapped = mapFestivalRow(res.data.festival);
+      const s = getState();
+      const idx = s.festivals.findIndex(f => f.id === festivalId);
+      if (idx !== -1) s.festivals[idx] = { ...s.festivals[idx], ...mapped };
+      await loadFestivalDataFromSupabase(festivalId);
+      return { ok: true, festival: getActiveFestival() };
+    }
+
+    const s = getState();
+    const f = s.festivals.find(x => x.id === festivalId);
+    if (!f) return { ok: false, error: 'Festival not found.' };
+    Object.assign(f, {
+      ...patch,
+      upiId: cleanUpi,
+      upiPayeeName: cleanPayee
+    });
+    save();
+    return { ok: true, festival: f };
+  }
+
+  // ---- Scoped Getters ----
+  function activeFestId() {
+    return getActiveFestival()?.id || '';
+  }
+  function getCompetitions(festId = activeFestId()) {
+    return getState().competitions.filter(c => c.festivalId === festId);
+  }
+  function getCategories(festId = activeFestId()) {
+    return getState().categories.filter(c => c.festivalId === festId);
+  }
+  function getParticipants(festId = activeFestId()) {
+    return getState().participants.filter(p => p.festivalId === festId);
+  }
+  function getRegistrations(festId = activeFestId()) {
+    return getState().registrations.filter(r => r.festivalId === festId);
+  }
+  function getOperators(festId = activeFestId()) {
+    return getState().operators.filter(o => o.festivalId === festId);
+  }
+  function getPhases(festId = activeFestId()) {
+    return getState().phases.filter(p => p.festivalId === festId);
+  }
+  function getHeats(festId = activeFestId()) {
+    return getState().heats.filter(h => h.festivalId === festId);
+  }
+  function getResults(festId = activeFestId()) {
+    return getState().results.filter(r => r.festivalId === festId);
+  }
+  function getResultHistory(festId = activeFestId()) {
+    return getState().resultHistory.filter(h => h.festivalId === festId);
+  }
+  function getPayments(festId = activeFestId()) {
+    return getState().payments.filter(p => p.festivalId === festId);
+  }
+
+  // ---- Competitions CRUD ----
+  async function saveCompetition(payload) {
+    const s = getState();
+    const festId = payload.festivalId || activeFestId();
+    const isPaid = Boolean(payload.isPaid);
+    const feeAmount = isPaid ? Math.max(1, Number(payload.feeAmount || 0)) : 0;
+
+    if (!isDemoMode()) {
+      const dbRow = {
+        festival_id: festId,
+        code: payload.code,
+        name: payload.name,
+        name_bn: payload.name,
+        category_group: payload.group || 'General',
+        gender_rule: payload.genderRule || 'all',
+        result_unit: payload.resultUnit || 'time_seconds',
+        ranking_order: payload.rankingOrder || (payload.resultUnit === 'time_seconds' || payload.resultUnit === 'manual_rank' ? 'asc' : 'desc'),
+        is_paid: isPaid,
+        fee_amount: feeAmount,
+        max_participants: Number(payload.capacity || 50),
+        schedule_time: payload.scheduleTime || '',
+        venue_spot: payload.venueSpot || '',
+        is_active: payload.status !== 'completed'
+      };
+      const res = payload.id
+        ? await window.UtsavSupabase.update('competitions', `id=eq.${encodeURIComponent(payload.id)}&festival_id=eq.${encodeURIComponent(festId)}`, dbRow)
+        : await window.UtsavSupabase.insert('competitions', dbRow);
+      if (!res.ok) return { ok: false, error: res.error };
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true, competition: res.data?.[0] };
+    }
+
+    if (payload.id) {
+      const idx = s.competitions.findIndex(c => c.id === payload.id);
+      if (idx !== -1) {
+        s.competitions[idx] = { ...s.competitions[idx], ...payload, isPaid, feeAmount };
+        save();
+        return { ok: true, competition: s.competitions[idx] };
+      }
+    }
+    const created = {
+      id: window.UtsavHelpers.generateId('comp'),
+      festivalId: festId,
+      code: payload.code || 'COMP-' + Math.floor(100 + Math.random() * 900),
+      name: payload.name,
+      group: payload.group || 'Track & Field',
+      status: payload.status || 'active',
+      isPaid,
+      feeAmount,
+      capacity: Number(payload.capacity || 50),
+      minAge: Number(payload.minAge || 5),
+      maxAge: Number(payload.maxAge || 60),
+      genderRule: payload.genderRule || 'all',
+      resultUnit: payload.resultUnit || 'time_seconds',
+      rankingOrder: payload.rankingOrder || (payload.resultUnit === 'time_seconds' || payload.resultUnit === 'manual_rank' ? 'asc' : 'desc'),
+      openDate: payload.openDate || '',
+      closeDate: payload.closeDate || '',
+      scheduleTime: payload.scheduleTime || '10:00 AM',
+      venueSpot: payload.venueSpot || 'Main Ground',
+      description: payload.description || ''
+    };
+    s.competitions.unshift(created);
+    save();
+    return { ok: true, competition: created };
+  }
+
+  async function deleteCompetition(compId) {
+    const festId = activeFestId();
+    if (!isDemoMode()) {
+      const res = await window.UtsavSupabase.remove('competitions', `id=eq.${encodeURIComponent(compId)}&festival_id=eq.${encodeURIComponent(festId)}`);
+      if (!res.ok) return { ok: false, error: res.error || 'Cannot delete competition (may have linked payments).' };
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true };
+    }
+    const s = getState();
+    if (s.payments.some(p => p.competitionId === compId)) {
+      return { ok: false, error: 'Cannot delete competition with existing payment transactions.' };
+    }
+    s.competitions = s.competitions.filter(c => c.id !== compId);
+    s.categories = s.categories.filter(c => c.competitionId !== compId);
+    s.registrations = s.registrations.filter(r => r.competitionId !== compId);
+    save();
+    return { ok: true };
+  }
+
+  // ---- Categories CRUD ----
+  async function saveCategory(payload) {
+    const festId = payload.festivalId || activeFestId();
+    if (!isDemoMode()) {
+      const dbRow = {
+        festival_id: festId,
+        competition_id: payload.competitionId,
+        code: payload.code || 'DIV-' + Date.now().toString(36).toUpperCase(),
+        name: payload.name,
+        name_bn: payload.name,
+        min_age: Number(payload.minAge),
+        max_age: Number(payload.maxAge),
+        gender: payload.gender || 'all',
+        max_capacity: Number(payload.capacity || 30)
+      };
+      const res = payload.id
+        ? await window.UtsavSupabase.update('categories', `id=eq.${encodeURIComponent(payload.id)}&festival_id=eq.${encodeURIComponent(festId)}`, dbRow)
+        : await window.UtsavSupabase.insert('categories', dbRow);
+      if (!res.ok) return { ok: false, error: res.error };
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true, category: res.data?.[0] };
+    }
+
+    const s = getState();
+    if (payload.id) {
+      const idx = s.categories.findIndex(c => c.id === payload.id);
+      if (idx !== -1) {
+        s.categories[idx] = { ...s.categories[idx], ...payload };
+        save();
+        return { ok: true, category: s.categories[idx] };
+      }
+    }
+    const created = {
+      id: window.UtsavHelpers.generateId('cat'),
+      festivalId: festId,
+      competitionId: payload.competitionId,
+      name: payload.name,
+      minAge: Number(payload.minAge),
+      maxAge: Number(payload.maxAge),
+      gender: payload.gender || 'all',
+      capacity: Number(payload.capacity || 30)
+    };
+    s.categories.push(created);
+    save();
+    return { ok: true, category: created };
+  }
+
+  async function deleteCategory(catId) {
+    const festId = activeFestId();
+    if (!isDemoMode()) {
+      const res = await window.UtsavSupabase.remove('categories', `id=eq.${encodeURIComponent(catId)}&festival_id=eq.${encodeURIComponent(festId)}`);
+      if (!res.ok) return { ok: false, error: res.error || 'Cannot delete category with active registrations.' };
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true };
+    }
+    const s = getState();
+    if (s.registrations.some(r => r.categoryId === catId)) {
+      return { ok: false, error: 'Cannot delete category with active registrations.' };
+    }
+    s.categories = s.categories.filter(c => c.id !== catId);
+    save();
+    return { ok: true };
+  }
+
+  // ---- Age Category Logic (No DOB, No repAge spoofing, Rejects Ambiguity) ----
+  function getAgeCategories(festId = activeFestId()) {
+    const s = getState();
+    if (Array.isArray(s.ageCategories) && s.ageCategories.some(ac => ac.festivalId === festId)) {
+      return s.ageCategories
+        .filter(ac => ac.festivalId === festId)
+        .sort((a, b) => a.minAge - b.minAge || a.maxAge - b.maxAge);
+    }
+
+    const cats = getCategories(festId);
+    const map = new Map();
+    cats.forEach(c => {
+      const key = `${c.minAge}-${c.maxAge}`;
+      if (!map.has(key)) {
+        let label = `${c.minAge}–${c.maxAge} Years`;
+        if (c.minAge === 5 && c.maxAge <= 10) label = `Under 10 (${c.minAge}–${c.maxAge} yrs)`;
+        else if (c.minAge >= 9 && c.maxAge === 12) label = `Under 12 (${c.minAge}–${c.maxAge} yrs)`;
+        else if (c.maxAge === 14) label = `Under 14 (${c.minAge}–${c.maxAge} yrs)`;
+        else if (c.maxAge === 16) label = `Under 16 (${c.minAge}–${c.maxAge} yrs)`;
+        else if (c.maxAge === 18) label = `Under 18 (${c.minAge}–${c.maxAge} yrs)`;
+        else if (c.maxAge >= 30) label = `Open Category (${c.minAge}–${c.maxAge} yrs)`;
+        map.set(key, { id: key, festivalId: festId, label, minAge: c.minAge, maxAge: c.maxAge });
+      }
+    });
+
+    const standards = [
+      { id: '5-10', label: 'Under 10 (5–10 yrs)', minAge: 5, maxAge: 10 },
+      { id: '9-12', label: 'Under 12 (9–12 yrs)', minAge: 9, maxAge: 12 },
+      { id: '11-14', label: 'Under 14 (11–14 yrs)', minAge: 11, maxAge: 14 },
+      { id: '13-16', label: 'Under 16 (13–16 yrs)', minAge: 13, maxAge: 16 },
+      { id: '13-18', label: 'Under 18 (13–18 yrs)', minAge: 13, maxAge: 18 },
+      { id: '14-60', label: 'Open Category (14–60 yrs)', minAge: 14, maxAge: 60 }
+    ];
+    standards.forEach(st => {
+      const key = `${st.minAge}-${st.maxAge}`;
+      if (!map.has(key)) map.set(key, { ...st, id: key, festivalId: festId });
+    });
+
+    return [...map.values()].sort((a, b) => a.minAge - b.minAge || a.maxAge - b.maxAge);
+  }
+
+  function resolveCompetitionCategoryMatch(competitionId, ageCategoryObj, gender, festId = activeFestId()) {
+    const cats = getCategories(festId).filter(
+      c => c.competitionId === competitionId && (c.gender === 'all' || c.gender === gender)
+    );
+    if (cats.length === 0) {
+      return { eligible: false, ambiguous: false, category: null, reason: 'Gender or competition division unavailable.' };
+    }
+
+    if (typeof ageCategoryObj === 'number') {
+      const ageMatches = cats.filter(c => ageCategoryObj >= c.minAge && ageCategoryObj <= c.maxAge);
+      if (ageMatches.length === 1) return { eligible: true, ambiguous: false, category: ageMatches[0] };
+      if (ageMatches.length > 1) {
+        return { eligible: false, ambiguous: true, category: null, reason: 'Multiple overlapping divisions match this age.' };
+      }
+      return { eligible: false, ambiguous: false, category: null, reason: 'Age outside allowed range.' };
+    }
+
+    if (!ageCategoryObj || typeof ageCategoryObj !== 'object') {
+      return { eligible: false, ambiguous: false, category: null, reason: 'Age Category selection required.' };
+    }
+
+    // 1. Exact range match first (strict uniqueness check)
+    const exactMatches = cats.filter(
+      c => c.minAge === ageCategoryObj.minAge && c.maxAge === ageCategoryObj.maxAge
+    );
+    if (exactMatches.length === 1) {
+      return { eligible: true, ambiguous: false, category: exactMatches[0] };
+    }
+    if (exactMatches.length > 1) {
+      return {
+        eligible: false,
+        ambiguous: true,
+        category: null,
+        reason: `Ambiguous division match: ${exactMatches.length} divisions match ${ageCategoryObj.label}.`
+      };
+    }
+
+    // 2. Strict full-range containment (never spoof a representative age to guess partial overlaps)
+    const containedMatches = cats.filter(
+      c => ageCategoryObj.minAge >= c.minAge && ageCategoryObj.maxAge <= c.maxAge
+    );
+    if (containedMatches.length === 1) {
+      return { eligible: true, ambiguous: false, category: containedMatches[0] };
+    }
+    if (containedMatches.length > 1) {
+      return {
+        eligible: false,
+        ambiguous: true,
+        category: null,
+        reason: `Ambiguous division match: multiple divisions overlap for ${ageCategoryObj.label}.`
+      };
+    }
+
+    return {
+      eligible: false,
+      ambiguous: false,
+      category: null,
+      reason: `Not eligible: ${ageCategoryObj.label} does not fit competition age boundaries.`
+    };
+  }
+
+  function matchCategoryForParticipant(competitionId, ageOrCategoryObj, gender, festId = activeFestId()) {
+    return resolveCompetitionCategoryMatch(competitionId, ageOrCategoryObj, gender, festId).category;
+  }
+
+  // ---- Participant & Registration Creation ----
+  async function createRegistrationBatch({
+    festivalId,
+    operatorId,
+    rawOperatorToken = null,
+    participantData,
+    selectedCompetitionIds,
+    paymentMethod = 'cash',
+    transactionRef = '',
+    confirmPaymentReceived = true,
+    overrideLimit = false,
+    overrideReason = ''
+  }) {
+    const festId = festivalId || activeFestId();
+    const s = getState();
+    const fest = s.festivals.find(f => f.id === festId);
+    if (!fest) return { ok: false, error: 'Festival not found.' };
+
+    if (!participantData?.name || !participantData.name.trim()) {
+      return { ok: false, error: 'Participant full name is required.' };
+    }
+
+    const phoneCheck = window.UtsavHelpers.validateOptionalPhone(participantData.phone);
+    if (!phoneCheck.valid) {
+      return { ok: false, error: phoneCheck.error };
+    }
+
+    const allAgeCats = getAgeCategories(fest.id);
+    let ageCatObj = participantData.ageCategoryObj || null;
+    if (!ageCatObj && participantData.ageCategoryId) {
+      ageCatObj = allAgeCats.find(ac => ac.id === participantData.ageCategoryId) || null;
+    }
+    if (!ageCatObj) {
+      return { ok: false, error: 'Age Category selection is required.' };
+    }
+
+    if (!selectedCompetitionIds || selectedCompetitionIds.length === 0) {
+      return { ok: false, error: 'Select at least one competition.' };
+    }
+
+    if (!overrideLimit && selectedCompetitionIds.length > fest.maxCompetitionsPerParticipant) {
+      return {
+        ok: false,
+        error: `Maximum ${fest.maxCompetitionsPerParticipant} competitions allowed per participant.`
+      };
+    }
+
+    // Check category eligibility & ambiguity client-side too before RPC
+    const matchedEntries = [];
+    for (const compId of selectedCompetitionIds) {
+      const comp = getCompetitions(fest.id).find(c => c.id === compId);
+      if (!comp) return { ok: false, error: 'Selected competition not found.' };
+      const match = resolveCompetitionCategoryMatch(compId, ageCatObj, participantData.gender, fest.id);
+      if (!match.eligible || !match.category) {
+        return {
+          ok: false,
+          error: match.ambiguous
+            ? `${comp.name}: ${match.reason}`
+            : `Participant (${ageCatObj.label}, ${participantData.gender}) is not eligible for "${comp.name}".`
+        };
+      }
+      matchedEntries.push({ comp, cat: match.category });
+    }
+
+    const totalFee = matchedEntries.reduce((acc, m) => acc + Number(m.comp.feeAmount || 0), 0);
+    if (totalFee > 0 && confirmPaymentReceived && (paymentMethod === 'upi' || paymentMethod === 'upi_qr')) {
+      const upiCheck = window.UtsavHelpers.buildUpiPaymentUri({
+        upiId: fest.upiId,
+        payeeName: fest.upiPayeeName,
+        amount: totalFee,
+        note: 'UtsavPass Fee'
+      });
+      if (!upiCheck.ok) {
+        return { ok: false, error: `Cannot confirm UPI payment: ${upiCheck.error}` };
+      }
+    }
+
+    if (!isDemoMode()) {
+      const scope = rawOperatorToken || activeOperatorToken ? 'operator' : 'controller';
+      const tokenToSend = rawOperatorToken || (scope === 'operator' ? activeOperatorToken : null);
+
+      const rpcRes = await window.UtsavSupabase.rpc('create_registration_with_payment', {
+        p_festival_id: fest.id,
+        p_raw_operator_token: tokenToSend,
+        p_name: participantData.name.trim(),
+        p_gender: participantData.gender,
+        p_age_category_id: ageCatObj.id,
+        p_competition_ids: selectedCompetitionIds,
+        p_phone: phoneCheck.normalized || null,
+        p_village: (participantData.village || '').trim() || null,
+        p_payment_method: paymentMethod || 'cash',
+        p_transaction_ref: (transactionRef || '').trim() || null,
+        p_confirm_payment_received: Boolean(confirmPaymentReceived),
+        p_override_limit: Boolean(overrideLimit),
+        p_override_reason: overrideReason || null
+      }, { scope });
+
+      if (!rpcRes.ok || !rpcRes.data?.ok) {
+        return { ok: false, error: rpcRes.error || 'Registration failed on Supabase server.' };
+      }
+
+      const d = rpcRes.data;
+      if (scope === 'controller') {
+        await loadFestivalDataFromSupabase(fest.id);
+      }
+
+      return {
+        ok: true,
+        participant: {
+          id: d.participant_id,
+          bibNumber: d.bib_number,
+          name: participantData.name.trim(),
+          ageCategory: ageCatObj.label,
+          gender: participantData.gender,
+          phone: phoneCheck.normalized
+        },
+        registrations: (d.items || []).map(it => ({
+          reg: {
+            id: it.reg_competition_id,
+            regNumber: d.receipt_number,
+            feeSnapshot: Number(it.fee_amount || 0),
+            paymentStatus: it.payment_status
+          },
+          comp: getCompetitions(fest.id).find(c => c.id === it.competition_id) || { id: it.competition_id, name: it.competition_name },
+          cat: getCategories(fest.id).find(ct => ct.id === it.category_id) || { id: it.category_id, name: '' }
+        })),
+        totalFee: Number(d.total_fee || 0),
+        paymentStatus: d.payment_status,
+        collectedBy: d.collected_by,
+        payeeUpiId: d.payee_upi_id || ''
+      };
+    }
+
+    // Explicit Local Demo Mode implementation
+    const op = operatorId ? s.operators.find(o => o.id === operatorId && o.festivalId === fest.id) : null;
+    const nextBibNum = 1001 + s.participants.filter(p => p.festivalId === fest.id).length;
+    const participant = {
+      id: window.UtsavHelpers.generateId('part'),
+      festivalId: fest.id,
+      bibNumber: `${fest.code.slice(0, 2).toUpperCase()}-${nextBibNum}`,
+      name: participantData.name.trim(),
+      ageCategoryId: ageCatObj.id,
+      ageCategory: ageCatObj.label,
+      age: null,
+      gender: participantData.gender,
+      phone: phoneCheck.normalized,
+      village: (participantData.village || '').trim()
+    };
+    s.participants.unshift(participant);
+
+    const collectorLabel = op ? `${op.name} (${op.deskCode})` : `${s.currentUser.name} (Controller)`;
+    const nowIso = new Date().toISOString();
+    const createdRegs = [];
+    const baseCount = s.registrations.filter(r => r.festivalId === fest.id).length;
+
+    matchedEntries.forEach(({ comp, cat }, idx) => {
+      const regNum = `REG-${fest.year}-${String(101 + baseCount + idx).padStart(4, '0')}`;
+      const payStatus = !comp.isPaid ? 'not_required' : (confirmPaymentReceived ? 'paid' : 'pending');
+      const reg = {
+        id: window.UtsavHelpers.generateId('reg'),
+        regNumber: regNum,
+        festivalId: fest.id,
+        participantId: participant.id,
+        competitionId: comp.id,
+        categoryId: cat.id,
+        selectedAgeCategoryId: ageCatObj.id,
+        operatorId: op ? op.id : null,
+        registeredAt: nowIso,
+        feeSnapshot: comp.feeAmount,
+        paymentStatus: payStatus
+      };
+      s.registrations.unshift(reg);
+      createdRegs.push({ reg, comp, cat });
+
+      if (comp.isPaid) {
+        const refFallback = payStatus === 'paid'
+          ? `${paymentMethod.toUpperCase()}-${regNum.slice(-4)}`
+          : `PEND-${regNum.slice(-4)}`;
+        s.payments.unshift({
+          id: window.UtsavHelpers.generateId('pay'),
+          festivalId: fest.id,
+          registrationId: reg.id,
+          regNumber: reg.regNumber,
+          participantId: participant.id,
+          competitionId: comp.id,
+          amount: comp.feeAmount,
+          method: paymentMethod || 'cash',
+          status: payStatus,
+          transactionRef: transactionRef || refFallback,
+          payeeUpiId: paymentMethod === 'upi' ? fest.upiId : '',
+          collectedBy: payStatus === 'paid' ? collectorLabel : null,
+          collectedAt: payStatus === 'paid' ? nowIso : null,
+          createdAt: nowIso,
+          notes: payStatus === 'paid'
+            ? `Collected via ${paymentMethod.replace('_', ' ')} at registration.`
+            : 'Fee not yet collected during registration.'
+        });
+      }
+    });
+
+    s.notifications.unshift({
+      id: window.UtsavHelpers.generateId('notif'),
+      title: totalFee > 0 && confirmPaymentReceived
+        ? `Payment Collected (${window.UtsavHelpers.formatCurrency(totalFee)})`
+        : `New Registration: ${participant.name}`,
+      desc: `${createdRegs.length} event(s) by ${collectorLabel} (${createdRegs[0].reg.regNumber}).`,
+      time: 'Just now',
+      unread: true,
+      target: totalFee > 0 ? 'payments' : 'registrations'
+    });
+
+    save();
+    return {
+      ok: true,
+      participant,
+      registrations: createdRegs,
+      totalFee,
+      paymentStatus: totalFee === 0 ? 'not_required' : (confirmPaymentReceived ? 'paid' : 'pending'),
+      collectedBy: totalFee > 0 && confirmPaymentReceived ? collectorLabel : null,
+      payeeUpiId: totalFee > 0 && confirmPaymentReceived && paymentMethod === 'upi' ? fest.upiId : ''
+    };
+  }
+
+  // ---- Operators & QR Tokens ----
+  async function saveOperator(payload) {
+    const festId = payload.festivalId || activeFestId();
+    if (!isDemoMode()) {
+      const expIso = payload.expiresAt ? `${payload.expiresAt}T23:59:59Z` : null;
+      const rpcRes = await window.UtsavSupabase.rpc('create_operator_with_token', {
+        p_festival_id: festId,
+        p_operator_email: payload.email,
+        p_operator_code: payload.deskCode,
+        p_display_name: payload.name,
+        p_phone: payload.phone || null,
+        p_expires_at: expIso
+      }, { scope: 'controller' });
+
+      if (!rpcRes.ok || !rpcRes.data?.ok) {
+        return { ok: false, error: rpcRes.error || 'Failed to create operator & token.' };
+      }
+      await loadFestivalDataFromSupabase(festId);
+      const op = getOperators(festId).find(o => o.id === rpcRes.data.operator_id);
+      return { ok: true, operator: op, rawToken: rpcRes.data.raw_token };
+    }
+
+    const s = getState();
+    const rawToken = window.UtsavHelpers.generateTokenCode('OP');
+    const op = {
+      id: window.UtsavHelpers.generateId('op'),
+      festivalId: festId,
+      name: payload.name,
+      email: payload.email || '',
+      deskCode: payload.deskCode || `DESK-${String(s.operators.length + 1).padStart(2, '0')}`,
+      phone: payload.phone || '',
+      tokenCode: rawToken,
+      tokenStatus: 'active',
+      expiresAt: payload.expiresAt || '2026-12-31',
+      lastActive: 'Just created'
+    };
+    s.operators.unshift(op);
+    save();
+    return { ok: true, operator: op, rawToken };
+  }
+
+  async function revokeOperatorToken(opId) {
+    const festId = activeFestId();
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('revoke_operator_token', {
+        p_operator_id: opId,
+        p_reason: 'Revoked by Main Controller'
+      }, { scope: 'controller' });
+      if (!rpcRes.ok) return { ok: false, error: rpcRes.error };
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true };
+    }
+
+    const s = getState();
+    const op = s.operators.find(o => o.id === opId);
+    if (!op) return { ok: false, error: 'Operator not found.' };
+    op.tokenStatus = 'revoked';
+    save();
+    return { ok: true, operator: op };
+  }
+
+  async function regenerateOperatorToken(opId) {
+    const festId = activeFestId();
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('rotate_operator_token', {
+        p_operator_id: opId
+      }, { scope: 'controller' });
+      if (!rpcRes.ok || !rpcRes.data?.ok) return { ok: false, error: rpcRes.error || 'Token rotation failed.' };
+      await loadFestivalDataFromSupabase(festId);
+      const op = getOperators(festId).find(o => o.id === opId);
+      return { ok: true, operator: op, rawToken: rpcRes.data.raw_token };
+    }
+
+    const s = getState();
+    const op = s.operators.find(o => o.id === opId);
+    if (!op) return { ok: false, error: 'Operator not found.' };
+    const newTok = window.UtsavHelpers.generateTokenCode('OP');
+    op.tokenCode = newTok;
+    op.tokenStatus = 'active';
+    op.lastActive = 'Token rotated just now';
+    save();
+    return { ok: true, operator: op, rawToken: newTok };
+  }
+
+  // ---- Heats & Phases ----
+  async function autoGenerateHeats({ festivalId, competitionId, categoryId, phaseName, capacity }) {
+    const festId = festivalId || activeFestId();
+    const s = getState();
+    const cap = Math.max(2, Number(capacity || getActiveFestival()?.defaultHeatCapacity || 6));
+
+    const regs = s.registrations.filter(
+      r => r.festivalId === festId && r.competitionId === competitionId && r.categoryId === categoryId
+    );
+    if (regs.length === 0) {
+      return { ok: false, error: 'No registered participants found for this competition and category.' };
+    }
+
+    if (!isDemoMode()) {
+      const sb = window.UtsavSupabase;
+      let phase = s.phases.find(p => p.festivalId === festId && p.competitionId === competitionId && p.categoryId === categoryId && p.phaseNumber === 1);
+      if (!phase) {
+        const phRes = await sb.insert('phases', {
+          festival_id: festId,
+          competition_id: competitionId,
+          category_id: categoryId,
+          phase_number: 1,
+          name: phaseName || 'Phase 1 — Heats',
+          name_bn: phaseName || 'Phase 1 — Heats',
+          status: 'running',
+          qualifiers_rule_count: 3,
+          heat_capacity: cap
+        });
+        if (!phRes.ok || !phRes.data?.[0]) return { ok: false, error: phRes.error || 'Failed creating phase.' };
+        phase = { id: phRes.data[0].id };
+      } else {
+        await sb.remove('heats', `phase_id=eq.${encodeURIComponent(phase.id)}&festival_id=eq.${encodeURIComponent(festId)}`);
+      }
+
+      const numHeats = Math.ceil(regs.length / cap);
+      const createdHeats = [];
+      for (let i = 0; i < numHeats; i++) {
+        const hRes = await sb.insert('heats', {
+          festival_id: festId,
+          competition_id: competitionId,
+          category_id: categoryId,
+          phase_id: phase.id,
+          heat_number: i + 1,
+          name: numHeats === 1 ? 'Final Heat' : `Heat ${i + 1}`,
+          name_bn: numHeats === 1 ? 'Final Heat' : `Heat ${i + 1}`,
+          status: 'scheduled'
+        });
+        if (!hRes.ok || !hRes.data?.[0]) return { ok: false, error: hRes.error || 'Failed creating heat.' };
+        createdHeats.push({ heatId: hRes.data[0].id, lanes: [] });
+      }
+      for (let idx = 0; idx < regs.length; idx++) {
+        const reg = regs[idx];
+        const target = createdHeats[idx % numHeats];
+        const hpRes = await sb.insert('heat_participants', {
+          festival_id: festId,
+          competition_id: competitionId,
+          category_id: categoryId,
+          phase_id: phase.id,
+          heat_id: target.heatId,
+          participant_id: reg.participantId,
+          registration_competition_id: reg.id,
+          lane_number: target.lanes.length + 1
+        });
+        if (!hpRes.ok) return { ok: false, error: hpRes.error || 'Failed assigning lane.' };
+        target.lanes.push(reg.participantId);
+      }
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true, phase, heats: getHeats(festId).filter(h => h.phaseId === phase.id) };
+    }
+
+    let phase = s.phases.find(
+      p => p.festivalId === festId && p.competitionId === competitionId && p.categoryId === categoryId && p.phaseNumber === 1
+    );
+    if (!phase) {
+      phase = {
+        id: window.UtsavHelpers.generateId('ph'),
+        festivalId: festId,
+        competitionId,
+        categoryId,
+        phaseNumber: 1,
+        name: phaseName || 'Phase 1 — Heats',
+        status: 'running',
+        qualifiersCount: 3
+      };
+      s.phases.push(phase);
+    }
+
+    const oldHeatIds = s.heats.filter(h => h.phaseId === phase.id).map(h => h.id);
+    s.heats = s.heats.filter(h => h.phaseId !== phase.id);
+    s.results = s.results.filter(r => !oldHeatIds.includes(r.heatId));
+
+    const numHeats = Math.ceil(regs.length / cap);
+    const createdHeats = [];
+    for (let i = 0; i < numHeats; i++) {
+      createdHeats.push({
+        id: window.UtsavHelpers.generateId('heat'),
+        festivalId: festId,
+        competitionId,
+        categoryId,
+        phaseId: phase.id,
+        heatNumber: i + 1,
+        name: numHeats === 1 ? 'Final Heat' : `Heat ${i + 1}`,
+        status: 'scheduled',
+        capacity: cap,
+        lanes: []
+      });
+    }
+
+    regs.forEach((reg, idx) => {
+      const targetHeat = createdHeats[idx % numHeats];
+      targetHeat.lanes.push({
+        lane: targetHeat.lanes.length + 1,
+        registrationId: reg.id,
+        participantId: reg.participantId
+      });
+    });
+
+    s.heats.push(...createdHeats);
+    save();
+    return { ok: true, phase, heats: createdHeats };
+  }
+
+  async function moveParticipantToHeat(participantId, fromHeatId, toHeatId) {
+    const s = getState();
+    if (fromHeatId === toHeatId) return { ok: false, error: 'Select a different destination heat.' };
+    const source = s.heats.find(h => h.id === fromHeatId);
+    const dest = s.heats.find(h => h.id === toHeatId);
+    if (!source || !dest) return { ok: false, error: 'Heat not found.' };
+    if (dest.lanes.length >= dest.capacity) {
+      return { ok: false, error: `${dest.name} is already at full capacity (${dest.capacity}).` };
+    }
+    const laneIdx = source.lanes.findIndex(l => l.participantId === participantId);
+    if (laneIdx === -1) return { ok: false, error: 'Participant not found in source heat.' };
+
+    if (!isDemoMode()) {
+      const entry = source.lanes[laneIdx];
+      const updRes = await window.UtsavSupabase.update(
+        'heat_participants',
+        `id=eq.${encodeURIComponent(entry.heatParticipantId)}&festival_id=eq.${encodeURIComponent(source.festivalId)}`,
+        { heat_id: toHeatId, lane_number: dest.lanes.length + 1 }
+      );
+      if (!updRes.ok) return { ok: false, error: updRes.error };
+      await loadFestivalDataFromSupabase(source.festivalId);
+      return { ok: true };
+    }
+
+    const [entry] = source.lanes.splice(laneIdx, 1);
+    source.lanes.forEach((l, i) => { l.lane = i + 1; });
+    dest.lanes.push({ ...entry, lane: dest.lanes.length + 1 });
+    save();
+    return { ok: true };
+  }
+
+  // ---- Results & Ranking Engine ----
+  function recomputeHeatRanks(heatId) {
+    const s = getState();
+    const heat = s.heats.find(h => h.id === heatId);
+    if (!heat) return;
+    const comp = s.competitions.find(c => c.id === heat.competitionId);
+    const order = comp ? comp.rankingOrder : 'asc';
+
+    const heatResults = s.results.filter(r => r.heatId === heatId);
+    const valid = heatResults.filter(r => r.status === 'completed' && r.numericValue !== null && !isNaN(r.numericValue));
+    const invalid = heatResults.filter(r => r.status !== 'completed' || r.numericValue === null || isNaN(r.numericValue));
+
+    invalid.forEach(r => {
+      r.rank = null;
+      r.isTied = false;
+    });
+
+    valid.sort((a, b) => order === 'asc' ? a.numericValue - b.numericValue : b.numericValue - a.numericValue);
+
+    let currentRank = 1;
+    for (let i = 0; i < valid.length; i++) {
+      if (i > 0 && valid[i].numericValue === valid[i - 1].numericValue) {
+        valid[i].rank = valid[i - 1].rank;
+        valid[i].isTied = true;
+        valid[i - 1].isTied = true;
+      } else {
+        currentRank = i + 1;
+        valid[i].rank = currentRank;
+        valid[i].isTied = false;
+      }
+    }
+  }
+
+  async function upsertHeatResult({ heatId, participantId, rawValue, status, notes }) {
+    const s = getState();
+    const heat = s.heats.find(h => h.id === heatId);
+    if (!heat) return null;
+    const laneObj = heat.lanes.find(l => l.participantId === participantId);
+    const lane = laneObj ? laneObj.lane : 1;
+    const cleanRaw = (rawValue || '').trim();
+    const numVal = cleanRaw !== '' && !isNaN(Number(cleanRaw)) ? Number(cleanRaw) : null;
+    const nowIso = new Date().toISOString();
+
+    if (!isDemoMode()) {
+      const sb = window.UtsavSupabase;
+      const existing = s.results.find(r => r.heatId === heatId && r.participantId === participantId);
+      let res;
+      if (existing) {
+        res = await sb.update('results', `id=eq.${encodeURIComponent(existing.id)}&festival_id=eq.${encodeURIComponent(heat.festivalId)}`, {
+          raw_value: cleanRaw,
+          numeric_value: numVal,
+          status: status || 'completed',
+          notes: notes || null
+        });
+      } else {
+        res = await sb.insert('results', {
+          festival_id: heat.festivalId,
+          heat_participant_id: laneObj?.heatParticipantId,
+          heat_id: heat.id,
+          phase_id: heat.phaseId,
+          category_id: heat.categoryId,
+          competition_id: heat.competitionId,
+          participant_id: participantId,
+          raw_value: cleanRaw,
+          numeric_value: numVal,
+          status: status || 'completed',
+          is_draft: true
+        });
+      }
+      if (!res.ok) return { ok: false, error: res.error };
+      await loadFestivalDataFromSupabase(heat.festivalId);
+      recomputeHeatRanks(heatId);
+      return s.results.find(r => r.heatId === heatId && r.participantId === participantId);
+    }
+
+    let res = s.results.find(r => r.heatId === heatId && r.participantId === participantId);
+    if (res) {
+      if (res.rawValue !== cleanRaw || res.status !== status) {
+        const part = s.participants.find(p => p.id === participantId);
+        const comp = s.competitions.find(c => c.id === heat.competitionId);
+        s.resultHistory.unshift({
+          id: window.UtsavHelpers.generateId('rh'),
+          festivalId: heat.festivalId,
+          resultId: res.id,
+          participantName: part ? part.name : participantId,
+          competitionName: comp ? comp.name : '',
+          oldValue: res.rawValue || '—',
+          newValue: cleanRaw || status.toUpperCase(),
+          oldRank: res.rank,
+          newRank: res.rank,
+          reason: notes || 'Inline referee entry update',
+          actor: s.currentUser?.name || 'Controller',
+          timestamp: nowIso
+        });
+      }
+      res.rawValue = cleanRaw;
+      res.numericValue = numVal;
+      res.status = status || 'completed';
+      res.updatedAt = nowIso;
+    } else {
+      res = {
+        id: window.UtsavHelpers.generateId('res'),
+        festivalId: heat.festivalId,
+        competitionId: heat.competitionId,
+        categoryId: heat.categoryId,
+        phaseId: heat.phaseId,
+        heatId: heat.id,
+        participantId,
+        lane,
+        rawValue: cleanRaw,
+        numericValue: numVal,
+        status: status || 'completed',
+        rank: null,
+        isTied: false,
+        workflowState: 'draft',
+        updatedAt: nowIso
+      };
+      s.results.push(res);
+    }
+
+    recomputeHeatRanks(heatId);
+    save();
+    return res;
+  }
+
+  async function transitionHeatResultsWorkflow(heatId, targetState) {
+    const s = getState();
+    const heat = s.heats.find(h => h.id === heatId);
+    if (!heat) return { ok: false, error: 'Heat not found.' };
+    const rows = s.results.filter(r => r.heatId === heatId);
+    if (rows.length === 0) {
+      return { ok: false, error: 'Enter results for this heat before finalizing or publishing.' };
+    }
+
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('finalize_and_publish_results', {
+        p_result_ids: rows.map(r => r.id),
+        p_publish: targetState === 'published'
+      }, { scope: 'controller' });
+      if (!rpcRes.ok) return { ok: false, error: rpcRes.error };
+      await loadFestivalDataFromSupabase(heat.festivalId);
+      return { ok: true, count: rows.length };
+    }
+
+    const nowIso = new Date().toISOString();
+    rows.forEach(r => {
+      r.workflowState = targetState;
+      r.updatedAt = nowIso;
+    });
+    if (targetState === 'finalized' || targetState === 'published') {
+      heat.status = 'verified';
+    }
+    if (targetState === 'published') {
+      const fest = s.festivals.find(f => f.id === heat.festivalId);
+      if (fest) fest.lastLiveUpdate = nowIso;
+    }
+    save();
+    return { ok: true, count: rows.length };
+  }
+
+  // ---- Payment State Machine ----
+  async function transitionPayment(paymentId, action, refInput, notes, methodInput) {
+    const s = getState();
+    const pay = s.payments.find(p => p.id === paymentId);
+    if (!pay) return { ok: false, error: 'Payment not found.' };
+
+    if (!isDemoMode()) {
+      const sb = window.UtsavSupabase;
+      let rpcRes;
+      if (action === 'collect' || action === 'verify') {
+        rpcRes = await sb.rpc('confirm_payment_collected', {
+          p_payment_id: paymentId,
+          p_payment_method: methodInput || pay.method || 'cash',
+          p_transaction_ref: refInput || null,
+          p_notes: notes || null,
+          p_raw_operator_token: activeOperatorToken
+        }, { scope: activeOperatorToken ? 'operator' : 'controller' });
+      } else if (action === 'refund') {
+        rpcRes = await sb.rpc('refund_payment_transaction', {
+          p_payment_id: paymentId,
+          p_reason: notes || 'Refund authorized by Main Controller',
+          p_transaction_ref: refInput || null
+        }, { scope: 'controller' });
+      } else {
+        return { ok: false, error: 'Invalid payment action.' };
+      }
+
+      if (!rpcRes.ok) return { ok: false, error: rpcRes.error || 'Payment update rejected by server.' };
+      await loadFestivalDataFromSupabase(pay.festivalId);
+      const updatedPay = getPayments(pay.festivalId).find(p => p.id === paymentId);
+      return { ok: true, payment: updatedPay || rpcRes.data };
+    }
+
+    const nowIso = new Date().toISOString();
+    if (action === 'collect' || action === 'verify') {
+      if (pay.status !== 'pending') {
+        return { ok: false, error: `Only pending payments can be marked Paid (current: ${pay.status}).` };
+      }
+      pay.status = 'paid';
+      if (methodInput) pay.method = methodInput;
+      pay.collectedBy = pay.collectedBy || `${s.currentUser?.name || 'Controller'} (Controller)`;
+      pay.collectedAt = nowIso;
+      if (refInput) pay.transactionRef = refInput;
+      if (notes) pay.notes = notes;
+    } else if (action === 'refund') {
+      if (pay.status !== 'paid') {
+        return { ok: false, error: 'Only Paid payments can be refunded.' };
+      }
+      pay.status = 'refunded';
+      pay.refundedBy = s.currentUser?.name || 'Main Controller';
+      pay.refundedAt = nowIso;
+      if (notes) pay.notes = notes;
+    } else {
+      return { ok: false, error: 'Invalid payment action.' };
+    }
+
+    const reg = s.registrations.find(r => r.id === pay.registrationId);
+    if (reg) reg.paymentStatus = pay.status;
+
+    save();
+    return { ok: true, payment: pay };
+  }
+
+  function markNotificationsRead() {
+    const s = getState();
+    s.notifications.forEach(n => { n.unread = false; });
+    save();
+  }
+
+  return {
+    getAppMode,
+    isDemoMode,
+    enableExplicitDemoMode,
+    disableExplicitDemoMode,
+    initControllerSession,
+    loadFestivalDataFromSupabase,
+    validateOperatorToken,
+    resolvePublicLivePortal,
+    load,
+    save,
+    subscribe,
+    resetDemoData,
+    getState,
+    getTheme,
+    setTheme,
+    toggleTheme,
+    isSidebarCollapsed,
+    setSidebarCollapsed,
+    getFestivals,
+    getActiveFestival,
+    setActiveFestival,
+    updateFestivalSettings,
+    getCompetitions,
+    getCategories,
+    getParticipants,
+    getRegistrations,
+    getOperators,
+    getPhases,
+    getHeats,
+    getResults,
+    getResultHistory,
+    getPayments,
+    saveCompetition,
+    deleteCompetition,
+    saveCategory,
+    deleteCategory,
+    getAgeCategories,
+    resolveCompetitionCategoryMatch,
+    matchCategoryForParticipant,
+    createRegistrationBatch,
+    saveOperator,
+    revokeOperatorToken,
+    regenerateOperatorToken,
+    autoGenerateHeats,
+    moveParticipantToHeat,
+    upsertHeatResult,
+    transitionHeatResultsWorkflow,
+    transitionPayment,
+    markNotificationsRead
+  };
+})();

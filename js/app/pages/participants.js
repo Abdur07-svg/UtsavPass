@@ -1,0 +1,178 @@
+/**
+ * Screen E: Participant Directory (Age Category + Optional Mobile Number)
+ */
+window.UtsavPages = window.UtsavPages || {};
+
+window.UtsavPages.participants = (function () {
+  const { escapeHtml, sortItems } = window.UtsavHelpers;
+  const { icon, statusBadge, openDrawer, emptyState, paginationHtml } = window.UtsavUI;
+
+  let state = { search: '', gender: 'all', ageGroup: 'all', page: 1, pageSize: 8 };
+
+  function render(container) {
+    const fest = window.UtsavStore.getActiveFestival();
+    const allParts = window.UtsavStore.getParticipants(fest.id);
+    const regs = window.UtsavStore.getRegistrations(fest.id);
+    const comps = window.UtsavStore.getCompetitions(fest.id);
+
+    let filtered = allParts.filter(p => {
+      if (state.search) {
+        const q = state.search.toLowerCase();
+        if (!p.name.toLowerCase().includes(q) && !p.bibNumber.toLowerCase().includes(q) && !(p.phone || '').toLowerCase().includes(q)) return false;
+      }
+      if (state.gender !== 'all' && p.gender !== state.gender) return false;
+      if (state.ageGroup === 'under_12' && p.age > 12) return false;
+      if (state.ageGroup === '13_18' && (p.age < 13 || p.age > 18)) return false;
+      if (state.ageGroup === 'adult' && p.age < 19) return false;
+      return true;
+    });
+
+    filtered = sortItems(filtered, 'bibNumber', 'asc');
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+    if (state.page > totalPages) state.page = totalPages;
+    const paged = filtered.slice((state.page - 1) * state.pageSize, state.page * state.pageSize);
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Participants</h1>
+          <p class="page-subtitle">${total} registered athletes · ${escapeHtml(fest.shortName)}</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar" style="flex-direction:column; align-items:stretch; gap:10px;">
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <div class="input-icon-wrap" style="flex:1 1 200px;">
+              ${icon('search')}
+              <input type="text" id="part-search" class="form-control" placeholder="Search name, Bib #, or mobile..." value="${escapeHtml(state.search)}">
+            </div>
+            <select id="part-filter-age" class="form-select toolbar-select" style="flex:0 1 150px;">
+              <option value="all">All Age Groups</option>
+              <option value="under_12" ${state.ageGroup === 'under_12' ? 'selected' : ''}>Under 12</option>
+              <option value="13_18" ${state.ageGroup === '13_18' ? 'selected' : ''}>13–18 yrs</option>
+              <option value="adult" ${state.ageGroup === 'adult' ? 'selected' : ''}>Open / Adults</option>
+            </select>
+          </div>
+          <div class="chips-scroller">
+            ${[['all', 'All'], ['male', 'Male'], ['female', 'Female']].map(([val, lbl]) =>
+              `<button type="button" class="filter-chip ${state.gender === val ? 'active' : ''}" data-part-gender="${val}">${lbl}</button>`
+            ).join('')}
+          </div>
+        </div>
+
+        ${paged.length === 0 ? emptyState({
+          iconName: 'users',
+          title: 'No participants found',
+          desc: 'Adjust search or gender/age filters.'
+        }) : `
+          <div class="table-wrap desktop-table-only">
+            <table class="data-table">
+              <thead>
+                <tr><th>Bib #</th><th>Participant</th><th>Age Category</th><th>Gender</th><th>Mobile (Optional)</th><th>Events</th><th style="text-align:right;">Profile</th></tr>
+              </thead>
+              <tbody>
+                ${paged.map(p => {
+                  const pRegs = regs.filter(r => r.participantId === p.id);
+                  const regCompNames = pRegs.map(r => comps.find(c => c.id === r.competitionId)?.name).filter(Boolean);
+                  return `
+                    <tr>
+                      <td class="mono" style="font-weight:600; font-size:0.8125rem;">${escapeHtml(p.bibNumber)}</td>
+                      <td><div class="cell-primary">${escapeHtml(p.name)}</div><div class="cell-sub">${escapeHtml(p.village || 'Local')}</div></td>
+                      <td><div class="cell-primary">${escapeHtml(p.ageCategory || `${p.age} yrs`)}</div></td>
+                      <td style="text-transform:capitalize;">${escapeHtml(p.gender)}</td>
+                      <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p.phone || 'Not provided')}</td>
+                      <td><div style="display:flex; flex-wrap:wrap; gap:4px;">${regCompNames.map(n => `<span class="badge badge-neutral">${escapeHtml(n)}</span>`).join('')}</div></td>
+                      <td style="text-align:right;"><button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Details</button></td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mobile-cards-list">
+            ${paged.map(p => {
+              const pRegs = regs.filter(r => r.participantId === p.id);
+              return `
+                <div class="mobile-item-card">
+                  <div class="mobile-item-top">
+                    <div>
+                      <div class="cell-primary">${escapeHtml(p.name)}</div>
+                      <div class="cell-sub mono">${escapeHtml(p.bibNumber)} · ${escapeHtml(p.ageCategory || `${p.age} yrs`)} · ${escapeHtml(p.gender)}</div>
+                    </div>
+                    <span class="badge badge-accent">${pRegs.length} events</span>
+                  </div>
+                  <div class="mobile-item-actions">
+                    <span class="mono" style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(p.phone || 'No mobile')}</span>
+                    <button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Profile</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          ${paginationHtml({ total, page: state.page, pageSize: state.pageSize })}
+        `}
+      </div>
+    `;
+
+    container.querySelector('#part-search').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      state.page = 1;
+      render(container);
+      const inp = container.querySelector('#part-search');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    });
+    container.querySelector('#part-filter-age').addEventListener('change', (e) => { state.ageGroup = e.target.value; state.page = 1; render(container); });
+    container.querySelectorAll('[data-part-gender]').forEach(chip => {
+      chip.addEventListener('click', () => { state.gender = chip.dataset.partGender; state.page = 1; render(container); });
+    });
+    container.querySelectorAll('.page-btn[data-page]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = Number(btn.dataset.page);
+        if (p >= 1 && p <= totalPages) { state.page = p; render(container); }
+      });
+    });
+    container.querySelectorAll('[data-view-part]').forEach(btn => btn.addEventListener('click', () => openParticipantDrawer(btn.dataset.viewPart)));
+  }
+
+  function openParticipantDrawer(partId) {
+    const fest = window.UtsavStore.getActiveFestival();
+    const part = window.UtsavStore.getParticipants(fest.id).find(p => p.id === partId);
+    if (!part) return;
+    const pRegs = window.UtsavStore.getRegistrations(fest.id).filter(r => r.participantId === part.id);
+    const comps = window.UtsavStore.getCompetitions(fest.id);
+    const cats = window.UtsavStore.getCategories(fest.id);
+
+    openDrawer({
+      title: part.name,
+      subtitle: `Bib ${part.bibNumber} · ${fest.shortName}`,
+      bodyHtml: `
+        <div class="detail-list" style="margin-bottom:18px;">
+          <div class="detail-row"><span class="detail-key">Age Category</span><span class="detail-val">${escapeHtml(part.ageCategory || `${part.age} yrs`)}</span></div>
+          <div class="detail-row"><span class="detail-key">Gender</span><span class="detail-val" style="text-transform:capitalize;">${escapeHtml(part.gender)}</span></div>
+          <div class="detail-row"><span class="detail-key">Mobile Number</span><span class="detail-val mono">${escapeHtml(part.phone || 'Not provided')}</span></div>
+          <div class="detail-row"><span class="detail-key">Locality</span><span class="detail-val">${escapeHtml(part.village || '—')}</span></div>
+        </div>
+        <h4 style="font-size:0.875rem; font-weight:600; margin-bottom:8px;">Enrolled Competitions (${pRegs.length})</h4>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${pRegs.map(r => {
+            const c = comps.find(x => x.id === r.competitionId);
+            const ct = cats.find(x => x.id === r.categoryId);
+            return `
+              <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; justify-content:space-between; align-items:center;">
+                <div><div style="font-weight:600; font-size:0.875rem;">${escapeHtml(c?.name || '—')}</div><div class="cell-sub">${escapeHtml(r.regNumber)} · ${escapeHtml(ct?.name || '')}</div></div>
+                ${statusBadge(r.paymentStatus)}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `,
+      footerHtml: `<button type="button" class="btn btn-secondary" style="width:100%;" onclick="window.UtsavUI.closeDrawer()">Close</button>`
+    });
+  }
+
+  return { render };
+})();

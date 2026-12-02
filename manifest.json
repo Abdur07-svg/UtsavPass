@@ -1,0 +1,16 @@
+{
+  "name": "UtsavDesk - Festival & Sports Management",
+  "short_name": "UtsavDesk",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#1e3a8a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "assets/icons/favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

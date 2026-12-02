@@ -1,0 +1,53 @@
+# Environment & local credentials (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Dependencies & logs
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# Android build outputs, signing keys & machine-local configs
+android/build_output/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Private backend SQL, internal audit reports, test suites & native Android shell
+# (Kept locally on disk; maintain in a separate Private repo when using GitHub Free Public Pages)
+supabase/
+docs/
+tests/
+android/
+build_apk.ps1
+normalize_apk.py
+
+# Archives, backups, staging builds & local scratch files
+*.zip
+*.tar.gz
+*.bak
+*.tmp
+scratch/
+_site/
+
+# OS & Editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

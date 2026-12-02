@@ -1,0 +1,661 @@
+/**
+ * UtsavPass Standalone Operator Registration Desk (`operator.html`)
+ * STRICT OPERATOR ISOLATION:
+ *   - Requires server-validated ?token=... secret bound to authenticated user, festival, & exact operator ID.
+ *   - NO operator switcher dropdown, NO ?op= parameter, NO missing-token fallback, NO "Use Active Demo Desk".
+ *   - Uses festival's configured UPI ID + Payee Name dynamically (zero hardcoded fallback).
+ */
+window.UtsavOperatorDesk = (function () {
+  const { escapeHtml, formatCurrency, validateOptionalPhone, buildUpiPaymentUri } = window.UtsavHelpers;
+  const { icon, statusBadge, toast } = window.UtsavUI;
+
+  let activeSession = null;
+  let activeFest = null;
+  let rawToken = '';
+  let step = 1;
+  let compSearch = '';
+  let ageCatQuery = '';
+  let ageDropdownOpen = false;
+  let submitting = false;
+
+  const draft = {
+    name: '',
+    phone: '',
+    ageCategoryId: '',
+    gender: 'male',
+    village: '',
+    selectedIds: new Set(),
+    paymentMethod: 'cash',
+    transactionRef: '',
+    receipt: null
+  };
+
+  async function init() {
+    window.UtsavStore.setTheme(window.UtsavStore.getTheme());
+
+    const params = new URLSearchParams(window.location.search);
+    // Strict: ONLY read ?token=... (explicitly ignore any untrusted ?op= parameter!)
+    rawToken = (params.get('token') || '').trim();
+
+    document.getElementById('desk-theme-btn')?.addEventListener('click', () => {
+      window.UtsavStore.toggleTheme();
+      updateThemeIcon();
+    });
+
+    document.getElementById('desk-signout-btn')?.addEventListener('click', async () => {
+      await window.UtsavSupabase.signOut('operator');
+      activeSession = null;
+      activeFest = null;
+      await validateAndRender();
+    });
+
+    updateThemeIcon();
+    await validateAndRender();
+  }
+
+  function updateThemeIcon() {
+    const btn = document.getElementById('desk-theme-btn');
+    if (!btn) return;
+    btn.innerHTML = icon(window.UtsavStore.getTheme() === 'dark' ? 'sun' : 'moon');
+  }
+
+  async function validateAndRender() {
+    const root = document.getElementById('desk-main');
+    const stickyBar = document.getElementById('desk-sticky-bar');
+    const festBadge = document.getElementById('desk-fest-name');
+    const opBadge = document.getElementById('desk-op-badge');
+    const signOutBtn = document.getElementById('desk-signout-btn');
+
+    if (stickyBar) stickyBar.style.display = 'none';
+
+    if (!rawToken) {
+      activeSession = null;
+      activeFest = null;
+      if (festBadge) festBadge.textContent = 'Access Locked';
+      if (opBadge) { opBadge.textContent = 'Token Required'; opBadge.className = 'badge badge-danger'; }
+      if (signOutBtn) signOutBtn.style.display = 'none';
+      renderAccessDenied(root, 'Desk Token Required', 'Open this registration desk using the official QR link provided by your Main Controller.');
+      return;
+    }
+
+    root.innerHTML = `<div class="card" style="margin-top:20px;"><div class="card-body" style="text-align:center; padding:28px;">Validating desk authorization...</div></div>`;
+
+    const res = await window.UtsavStore.validateOperatorToken(rawToken);
+    if (!res.ok) {
+      activeSession = null;
+      activeFest = null;
+      if (res.reason === 'unconfigured') {
+        renderUnconfigured(root, res.error);
+        return;
+      }
+      if (res.reason === 'unauthenticated') {
+        if (festBadge) festBadge.textContent = 'Operator Sign-In Required';
+        if (opBadge) { opBadge.textContent = 'Sign In'; opBadge.className = 'badge badge-warning'; }
+        if (signOutBtn) signOutBtn.style.display = 'none';
+        renderOperatorLogin(root, res.error);
+        return;
+      }
+
+      if (festBadge) festBadge.textContent = 'Access Denied';
+      if (opBadge) { opBadge.textContent = 'Denied'; opBadge.className = 'badge badge-danger'; }
+      const hasSbSess = Boolean(window.UtsavSupabase.getStoredSession('operator'));
+      if (signOutBtn) signOutBtn.style.display = (!window.UtsavStore.isDemoMode() && hasSbSess) ? 'inline-flex' : 'none';
+      // Strict: Never disclose other operator names or private festival details on failure
+      renderAccessDenied(root, 'Access Denied', res.error || 'This desk token is invalid, revoked, expired, or not assigned to your account.');
+      return;
+    }
+
+    activeSession = res.session;
+    activeFest = res.festival;
+
+    if (festBadge) festBadge.textContent = activeFest.shortName || activeFest.name;
+    if (opBadge) {
+      opBadge.textContent = `${activeSession.operatorCode} · ${activeSession.operatorName}`;
+      opBadge.className = 'badge badge-accent';
+    }
+    if (signOutBtn) signOutBtn.style.display = window.UtsavStore.isDemoMode() ? 'none' : 'inline-flex';
+
+    render();
+  }
+
+  function renderAccessDenied(root, title, message) {
+    root.innerHTML = `
+      <div class="card" style="margin-top:20px; border-top:4px solid var(--danger);">
+        <div class="card-body" style="text-align:center; padding:32px 20px;">
+          <div class="empty-state-icon" style="margin:0 auto 12px; background:var(--danger-subtle); color:var(--danger);">${icon('alert-triangle')}</div>
+          <h2 style="font-size:1.125rem; font-weight:700; margin-bottom:6px;">${escapeHtml(title)}</h2>
+          <p style="font-size:0.875rem; color:var(--text-secondary); max-width:440px; margin:0 auto;">${escapeHtml(message)}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderUnconfigured(root, errText) {
+    const allowDemo = Boolean(window.UTSAVPASS_CONFIG?.ALLOW_EXPLICIT_DEMO_MODE);
+    root.innerHTML = `
+      <div class="card" style="margin-top:20px;">
+        <div class="card-body" style="padding:24px;">
+          <h2 style="font-size:1.125rem; font-weight:700; margin-bottom:8px;">Backend Configuration Required</h2>
+          <p style="font-size:0.875rem; color:var(--text-secondary); margin-bottom:14px;">${escapeHtml(errText)}</p>
+          ${allowDemo ? `<button type="button" id="desk-optin-demo" class="btn btn-secondary">Open Isolated Local Demo</button>` : ''}
+        </div>
+      </div>
+    `;
+    root.querySelector('#desk-optin-demo')?.addEventListener('click', () => {
+      window.UtsavStore.enableExplicitDemoMode();
+      validateAndRender();
+    });
+  }
+
+  function renderOperatorLogin(root, msg) {
+    root.innerHTML = `
+      <div class="card" style="margin-top:20px; max-width:420px; margin-left:auto; margin-right:auto;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Operator Authentication</h2>
+            <p class="card-subtitle">${escapeHtml(msg || 'Sign in with your assigned Operator account')}</p>
+          </div>
+        </div>
+        <form id="desk-login-form" class="card-body" style="display:flex; flex-direction:column; gap:12px;">
+          <div id="desk-login-err" style="display:none; padding:10px; border-radius:var(--radius-sm); background:var(--danger-subtle); color:var(--danger); font-size:0.8125rem;"></div>
+          <div class="form-group">
+            <label class="form-label">Operator Email</label>
+            <input type="email" id="desk-login-email" class="form-control" required autocomplete="email" placeholder="operator@festival.org">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password</label>
+            <input type="password" id="desk-login-pass" class="form-control" required autocomplete="current-password">
+          </div>
+          <button type="submit" id="desk-login-btn" class="btn btn-primary btn-lg" style="width:100%;">Verify & Open Assigned Desk</button>
+        </form>
+      </div>
+    `;
+
+    root.querySelector('#desk-login-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = root.querySelector('#desk-login-email').value;
+      const password = root.querySelector('#desk-login-pass').value;
+      const btn = root.querySelector('#desk-login-btn');
+      const errBox = root.querySelector('#desk-login-err');
+
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+      errBox.style.display = 'none';
+
+      const res = await window.UtsavSupabase.signInWithPassword(email, password, 'operator');
+      if (!res.ok) {
+        btn.disabled = false;
+        btn.textContent = 'Verify & Open Assigned Desk';
+        errBox.textContent = res.error || 'Authentication failed.';
+        errBox.style.display = 'block';
+        return;
+      }
+      await validateAndRender();
+    });
+  }
+
+  function render() {
+    if (!activeSession || !activeFest) return;
+    const fest = window.UtsavStore.getActiveFestival() || activeFest;
+    const root = document.getElementById('desk-main');
+    const stickyBar = document.getElementById('desk-sticky-bar');
+
+    if (!fest.allowRegistration) {
+      if (stickyBar) stickyBar.style.display = 'none';
+      root.innerHTML = `
+        <div class="card" style="margin-top:20px;">
+          <div class="card-body" style="text-align:center; padding:32px 20px;">
+            <div class="empty-state-icon" style="margin:0 auto 12px;">${icon('clock')}</div>
+            <h2 style="font-size:1.125rem; font-weight:600;">Registrations Closed</h2>
+            <p style="font-size:0.875rem; color:var(--text-secondary);">Registrations are currently paused for ${escapeHtml(fest.name)}.</p>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (stickyBar) stickyBar.style.display = 'block';
+    renderWizard(root, stickyBar, fest);
+  }
+
+  function renderWizard(root, stickyBar, fest) {
+    const comps = window.UtsavStore.getCompetitions(fest.id).filter(c => c.status !== 'completed');
+    const ageCategories = window.UtsavStore.getAgeCategories(fest.id);
+    const selectedAgeCat = ageCategories.find(ac => ac.id === draft.ageCategoryId) || null;
+    const stepsMeta = ['1. Participant', '2. Competition', '3. Review & Pay', '4. Complete'];
+
+    const demoWarn = window.UtsavStore.isDemoMode()
+      ? `<div style="margin-bottom:10px; padding:8px 12px; border-radius:var(--radius-sm); background:var(--warning-subtle); color:var(--warning-text); font-size:0.75rem;"><strong>LOCAL DEMO DESK:</strong> Offline preview data only.</div>`
+      : '';
+
+    // Strict Operator Isolation: Fixed read-only identity badge ONLY — zero operator switcher dropdown!
+    const headerStrip = demoWarn + `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; padding:8px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle);">
+        <div style="font-size:0.8125rem;">
+          <span style="color:var(--text-muted);">Assigned Desk:</span>
+          <strong>${escapeHtml(activeSession.operatorName)} (${escapeHtml(activeSession.operatorCode)})</strong>
+        </div>
+        <span class="badge badge-success"><span class="badge-dot"></span>Locked Session</span>
+      </div>
+      <div class="wizard-stepper">
+        ${stepsMeta.map((lbl, idx) => {
+          const n = idx + 1;
+          const cls = n < step ? 'done' : n === step ? 'active' : '';
+          return `<div class="wizard-step ${cls}"><div class="wizard-step-bar"></div><div class="wizard-step-label">${lbl}</div></div>`;
+        }).join('')}
+      </div>
+    `;
+
+    if (step === 1) {
+      const filteredAgeCats = ageCategories.filter(ac => !ageCatQuery || ac.label.toLowerCase().includes(ageCatQuery.toLowerCase()));
+      root.innerHTML = headerStrip + `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Step 1: Participant Information</h2>
+              <p class="card-subtitle">Select Age Category & Gender for automatic competition matching</p>
+            </div>
+          </div>
+          <div class="card-body form-grid">
+            <div class="form-group span-full">
+              <label class="form-label">Participant Full Name <span class="req">*</span></label>
+              <input type="text" id="desk-name" class="form-control" value="${escapeHtml(draft.name)}" placeholder="e.g. Tanmay Biswas" autocomplete="name">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Age Category <span class="req">*</span></label>
+              <div class="searchable-select ${ageDropdownOpen ? 'open' : ''}" id="desk-age-dropdown">
+                <button type="button" class="searchable-select-trigger" id="desk-age-trigger">
+                  <span>${selectedAgeCat ? escapeHtml(selectedAgeCat.label) : 'Select Age Category...'}</span>
+                  <span style="color:var(--text-muted); font-size:0.75rem;">▼</span>
+                </button>
+                <div class="searchable-select-menu">
+                  <input type="text" id="desk-age-search" class="form-control" style="height:36px;" placeholder="Search age category..." value="${escapeHtml(ageCatQuery)}">
+                  <div class="searchable-select-options">
+                    ${filteredAgeCats.length ? filteredAgeCats.map(ac => `
+                      <button type="button" class="searchable-option ${draft.ageCategoryId === ac.id ? 'selected' : ''}" data-desk-age-opt="${ac.id}">
+                        <span>${escapeHtml(ac.label)}</span>
+                      </button>
+                    `).join('') : `<div style="padding:10px; font-size:0.8125rem; color:var(--text-muted);">No matching category</div>`}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Gender <span class="req">*</span></label>
+              <div class="segmented-control">
+                <button type="button" class="seg-btn ${draft.gender === 'male' ? 'active' : ''}" data-desk-gender="male">Male</button>
+                <button type="button" class="seg-btn ${draft.gender === 'female' ? 'active' : ''}" data-desk-gender="female">Female</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Mobile Number (Optional)</label>
+              <input type="tel" inputmode="tel" id="desk-phone" class="form-control" value="${escapeHtml(draft.phone)}" placeholder="Optional 10-digit number">
+              <span class="form-hint">Optional — leave blank if unavailable.</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Village / Locality (Optional)</label>
+              <input type="text" id="desk-village" class="form-control" value="${escapeHtml(draft.village)}" placeholder="Optional locality">
+            </div>
+          </div>
+        </div>
+      `;
+
+      stickyBar.innerHTML = `
+        <div class="desk-sticky-bar-inner">
+          <span style="font-size:0.8125rem; color:var(--text-secondary);">Step 1 of 4</span>
+          <button type="button" class="btn btn-primary btn-lg" id="desk-step1-next" style="min-width:190px;">Continue to Events →</button>
+        </div>
+      `;
+
+      const sync1 = () => {
+        draft.name = root.querySelector('#desk-name').value;
+        draft.phone = root.querySelector('#desk-phone').value;
+        draft.village = root.querySelector('#desk-village').value;
+      };
+
+      root.querySelector('#desk-age-trigger').addEventListener('click', (e) => {
+        e.stopPropagation();
+        sync1();
+        ageDropdownOpen = !ageDropdownOpen;
+        render();
+        if (ageDropdownOpen) root.querySelector('#desk-age-search')?.focus();
+      });
+
+      root.querySelector('#desk-age-search').addEventListener('click', (e) => e.stopPropagation());
+      root.querySelector('#desk-age-search').addEventListener('input', (e) => {
+        sync1();
+        ageCatQuery = e.target.value;
+        ageDropdownOpen = true;
+        render();
+        const sInp = root.querySelector('#desk-age-search');
+        if (sInp) { sInp.focus(); sInp.setSelectionRange(sInp.value.length, sInp.value.length); }
+      });
+
+      root.querySelectorAll('[data-desk-age-opt]').forEach(opt => {
+        opt.addEventListener('click', () => {
+          sync1();
+          draft.ageCategoryId = opt.dataset.deskAgeOpt;
+          ageDropdownOpen = false;
+          ageCatQuery = '';
+          render();
+        });
+      });
+
+      root.querySelectorAll('[data-desk-gender]').forEach(b => {
+        b.addEventListener('click', () => { sync1(); draft.gender = b.dataset.deskGender; render(); });
+      });
+
+      stickyBar.querySelector('#desk-step1-next').addEventListener('click', () => {
+        sync1();
+        if (!draft.name.trim()) { toast('Name Required', 'Enter participant full name.', 'warning'); return; }
+        if (!draft.ageCategoryId) { toast('Age Category Required', 'Select an age category.', 'warning'); return; }
+        const phoneChk = validateOptionalPhone(draft.phone);
+        if (!phoneChk.valid) { toast('Invalid Mobile Number', phoneChk.error, 'warning'); return; }
+        step = 2;
+        render();
+      });
+    } else if (step === 2) {
+      const filteredComps = comps.filter(c => !compSearch || c.name.toLowerCase().includes(compSearch.toLowerCase()));
+      root.innerHTML = headerStrip + `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Step 2: Select Competitions</h2>
+              <p class="card-subtitle">${escapeHtml(draft.name)} · ${escapeHtml(selectedAgeCat?.label || '')} · ${draft.gender}</p>
+            </div>
+            <span class="badge badge-accent">${draft.selectedIds.size} / ${fest.maxCompetitionsPerParticipant}</span>
+          </div>
+          <div class="card-body">
+            <div class="input-icon-wrap" style="margin-bottom:12px;">
+              ${icon('search')}
+              <input type="text" id="desk-comp-search" class="form-control" placeholder="Search competitions..." value="${escapeHtml(compSearch)}">
+            </div>
+            <div class="comp-select-grid">
+              ${filteredComps.map(c => {
+                const match = window.UtsavStore.resolveCompetitionCategoryMatch(c.id, selectedAgeCat, draft.gender, fest.id);
+                const eligible = match.eligible;
+                const selected = draft.selectedIds.has(c.id);
+                if (!eligible && selected) draft.selectedIds.delete(c.id);
+                return `
+                  <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-desk-comp="${c.id}" data-eligible="${eligible}">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                      <strong style="font-size:0.875rem;">${escapeHtml(c.name)}</strong>
+                      <span class="badge ${c.isPaid ? 'badge-accent' : 'badge-neutral'}">${c.isPaid ? formatCurrency(c.feeAmount) : 'Free'}</span>
+                    </div>
+                    <div style="font-size:0.75rem; color:${eligible ? 'var(--success-text)' : 'var(--danger)'};">
+                      ${eligible ? `Category: ${escapeHtml(match.category.name)}` : escapeHtml(match.reason || 'Not eligible for selected age/gender')}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      stickyBar.innerHTML = `
+        <div class="desk-sticky-bar-inner">
+          <button type="button" class="btn btn-secondary btn-lg" id="desk-back-2">← Back</button>
+          <button type="button" class="btn btn-primary btn-lg" id="desk-next-2" style="flex:1; max-width:240px;">Review (${draft.selectedIds.size}) →</button>
+        </div>
+      `;
+
+      root.querySelector('#desk-comp-search').addEventListener('input', (e) => {
+        compSearch = e.target.value;
+        render();
+        const inp = root.querySelector('#desk-comp-search');
+        if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      });
+
+      root.querySelectorAll('[data-desk-comp]').forEach(card => {
+        card.addEventListener('click', () => {
+          if (card.dataset.eligible !== 'true') return;
+          const cid = card.dataset.deskComp;
+          if (draft.selectedIds.has(cid)) draft.selectedIds.delete(cid);
+          else {
+            if (draft.selectedIds.size >= fest.maxCompetitionsPerParticipant) {
+              toast('Limit Reached', `Maximum ${fest.maxCompetitionsPerParticipant} competitions allowed.`, 'warning');
+              return;
+            }
+            draft.selectedIds.add(cid);
+          }
+          render();
+        });
+      });
+
+      stickyBar.querySelector('#desk-back-2').addEventListener('click', () => { step = 1; render(); });
+      stickyBar.querySelector('#desk-next-2').addEventListener('click', () => {
+        if (draft.selectedIds.size === 0) {
+          toast('Select Competition', 'Select at least 1 competition to continue.', 'warning');
+          return;
+        }
+        step = 3;
+        render();
+      });
+    } else if (step === 3) {
+      const chosen = [...draft.selectedIds].map(id => {
+        const c = comps.find(x => x.id === id);
+        const ct = window.UtsavStore.matchCategoryForParticipant(id, selectedAgeCat, draft.gender, fest.id);
+        return { c, ct };
+      }).filter(x => x.c);
+      const totalFee = chosen.reduce((s, x) => s + Number(x.c.feeAmount || 0), 0);
+
+      const upiBuild = totalFee > 0 && draft.paymentMethod === 'upi'
+        ? buildUpiPaymentUri({
+            upiId: fest.upiId,
+            payeeName: fest.upiPayeeName,
+            amount: totalFee,
+            note: `${fest.code || 'UTSAV'} ${draft.name.trim()}`
+          })
+        : null;
+
+      root.innerHTML = headerStrip + `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Step 3: Review & Payment</h2>
+              <p class="card-subtitle">Confirm details & collect fee if applicable</p>
+            </div>
+            <strong style="font-size:1.125rem;" class="tabular-nums">${totalFee > 0 ? formatCurrency(totalFee) : 'Not Required'}</strong>
+          </div>
+          <div class="card-body" style="display:flex; flex-direction:column; gap:14px;">
+            <div class="detail-list" style="background:var(--bg-surface-subtle); padding:12px 14px; border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
+              <div class="detail-row"><span class="detail-key">Participant</span><span class="detail-val">${escapeHtml(draft.name)}</span></div>
+              <div class="detail-row"><span class="detail-key">Age Category / Gender</span><span class="detail-val">${escapeHtml(selectedAgeCat?.label || '')} · ${draft.gender}</span></div>
+              <div class="detail-row"><span class="detail-key">Mobile Number</span><span class="detail-val mono">${escapeHtml(draft.phone || 'Not provided')}</span></div>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${chosen.map(({ c, ct }) => `
+                <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-weight:600; font-size:0.875rem;">${escapeHtml(c.name)}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">Category: ${escapeHtml(ct?.name || '')}</div>
+                  </div>
+                  <span class="badge ${c.isPaid ? 'badge-accent' : 'badge-neutral'}">${c.isPaid ? formatCurrency(c.feeAmount) : 'Not Required'}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            ${totalFee > 0 ? `
+              <div style="padding:14px; border:1px solid var(--border-subtle); background:var(--bg-surface-subtle); border-radius:var(--radius-md); display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-weight:600; font-size:0.875rem;">Fee Collection Method</span>
+                  <strong style="font-size:1rem; color:var(--accent-text);">${formatCurrency(totalFee)}</strong>
+                </div>
+                <div class="pay-method-grid">
+                  ${[
+                    ['cash', 'Cash'],
+                    ['upi', 'UPI'],
+                    ['bank_transfer', 'Bank Transfer'],
+                    ['other', 'Other']
+                  ].map(([mVal, mLbl]) => `
+                    <button type="button" class="pay-method-card ${draft.paymentMethod === mVal ? 'active' : ''}" data-desk-pay-method="${mVal}">${mLbl}</button>
+                  `).join('')}
+                </div>
+                ${draft.paymentMethod === 'upi' ? (upiBuild && upiBuild.ok ? `
+                  <div style="display:flex; align-items:center; gap:12px; padding:10px; background:var(--bg-surface); border-radius:var(--radius-sm); border:1px solid var(--border-subtle); flex-wrap:wrap;">
+                    <div class="qr-frame" style="padding:6px;"><canvas id="desk-upi-qr"></canvas></div>
+                    <div style="font-size:0.8125rem; flex:1; min-width:170px;">
+                      <div style="font-weight:600;">${escapeHtml(upiBuild.payeeName)}</div>
+                      <div class="mono" style="color:var(--text-secondary); font-size:0.75rem;">${escapeHtml(upiBuild.upiId)}</div>
+                      <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Amount: <strong>${formatCurrency(totalFee)}</strong></div>
+                      <a href="${escapeHtml(upiBuild.uri)}" class="btn btn-sm btn-secondary" style="margin-top:8px;">Open UPI App</a>
+                    </div>
+                  </div>
+                ` : `
+                  <div style="padding:12px; border-radius:var(--radius-sm); background:var(--warning-subtle); color:var(--warning-text); border:1px solid var(--warning-border); font-size:0.8125rem;">
+                    <strong>UPI Payment Unavailable:</strong> Committee UPI ID / Payee Display Name is not configured by the Main Controller. Please collect via Cash, Bank Transfer, or ask the Main Controller to update Settings.
+                  </div>
+                `) : ''}
+                <div class="form-group">
+                  <label class="form-label">Transaction / Slip Ref (Optional)</label>
+                  <input type="text" id="desk-pay-ref" class="form-control mono" value="${escapeHtml(draft.transactionRef)}" placeholder="Optional UTR, cheque, or cash slip #">
+                </div>
+                <p style="font-size:0.75rem; color:var(--text-secondary);">
+                  Confirming receipt marks payment as <strong>Paid</strong> immediately in the Main Controller dashboard (no approval step).
+                </p>
+              </div>
+            ` : `
+              <div style="padding:10px 14px; border-radius:var(--radius-md); background:var(--success-subtle); color:var(--success-text); font-size:0.8125rem;">
+                Free competition(s) selected — payment status will be set to <strong>Not Required</strong>.
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+
+      if (upiBuild && upiBuild.ok) {
+        window.UtsavQR.renderToCanvas(root.querySelector('#desk-upi-qr'), upiBuild.uri, { size: 104 });
+      }
+
+      if (totalFee > 0) {
+        const upiBlocked = draft.paymentMethod === 'upi' && (!upiBuild || !upiBuild.ok);
+        stickyBar.innerHTML = `
+          <div class="desk-sticky-bar-inner" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="desk-back-3" ${submitting ? 'disabled' : ''}>← Back</button>
+            <div style="display:flex; gap:8px; flex:1; justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary" id="desk-save-pending" ${submitting ? 'disabled' : ''}>Pending</button>
+              <button type="button" class="btn btn-success btn-lg" id="desk-confirm-paid" style="flex:1; max-width:260px;" ${submitting || upiBlocked ? 'disabled' : ''}>${icon('check-circle')} ${submitting ? 'Saving...' : 'Confirm Payment Received'}</button>
+            </div>
+          </div>
+        `;
+      } else {
+        stickyBar.innerHTML = `
+          <div class="desk-sticky-bar-inner">
+            <button type="button" class="btn btn-secondary btn-lg" id="desk-back-3" ${submitting ? 'disabled' : ''}>← Back</button>
+            <button type="button" class="btn btn-primary btn-lg" id="desk-submit-free" style="flex:1; max-width:250px;" ${submitting ? 'disabled' : ''}>${icon('check-circle')} ${submitting ? 'Submitting...' : 'Submit Registration'}</button>
+          </div>
+        `;
+      }
+
+      root.querySelectorAll('[data-desk-pay-method]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pr = root.querySelector('#desk-pay-ref');
+          if (pr) draft.transactionRef = pr.value;
+          draft.paymentMethod = btn.dataset.deskPayMethod;
+          render();
+        });
+      });
+
+      stickyBar.querySelector('#desk-back-3')?.addEventListener('click', () => { step = 2; render(); });
+
+      const completeDeskRegistration = async (confirmPaid) => {
+        if (submitting) return;
+        const pr = root.querySelector('#desk-pay-ref');
+        if (pr) draft.transactionRef = pr.value.trim();
+
+        submitting = true;
+        render();
+
+        const res = await window.UtsavStore.createRegistrationBatch({
+          festivalId: fest.id,
+          operatorId: activeSession.operatorId,
+          rawOperatorToken: rawToken,
+          participantData: {
+            name: draft.name,
+            phone: draft.phone,
+            ageCategoryObj: selectedAgeCat,
+            gender: draft.gender,
+            village: draft.village
+          },
+          selectedCompetitionIds: [...draft.selectedIds],
+          paymentMethod: draft.paymentMethod,
+          transactionRef: draft.transactionRef,
+          confirmPaymentReceived: confirmPaid
+        });
+
+        submitting = false;
+        if (!res.ok) {
+          render();
+          toast('Registration Error', res.error, 'danger');
+          return;
+        }
+        draft.receipt = res;
+        step = 4;
+        render();
+        toast(
+          res.totalFee > 0 && confirmPaid ? 'Payment Received & Confirmed' : 'Registration Saved',
+          res.totalFee > 0 && confirmPaid ? `${formatCurrency(res.totalFee)} recorded as Paid.` : `${res.participant.name} enrolled.`,
+          'success'
+        );
+      };
+
+      stickyBar.querySelector('#desk-confirm-paid')?.addEventListener('click', () => completeDeskRegistration(true));
+      stickyBar.querySelector('#desk-save-pending')?.addEventListener('click', () => completeDeskRegistration(false));
+      stickyBar.querySelector('#desk-submit-free')?.addEventListener('click', () => completeDeskRegistration(false));
+    } else if (step === 4) {
+      const { participant, registrations, paymentStatus, collectedBy, payeeUpiId } = draft.receipt;
+      root.innerHTML = headerStrip + `
+        <div class="card">
+          <div class="card-body" style="padding:24px 20px;">
+            <div style="text-align:center; margin-bottom:20px;">
+              <div class="empty-state-icon" style="margin:0 auto 10px; background:var(--success-subtle); color:var(--success);">${icon('check-circle')}</div>
+              <h2 style="font-size:1.25rem; font-weight:600;">Registration Complete</h2>
+              <p style="font-size:0.875rem; color:var(--text-secondary);">Reg #: <strong class="mono">${escapeHtml(registrations[0].reg.regNumber)}</strong> · Bib: <strong class="mono">${escapeHtml(participant.bibNumber)}</strong></p>
+            </div>
+            <div class="detail-list" style="background:var(--bg-surface-subtle); padding:14px; border-radius:var(--radius-md); margin-bottom:16px;">
+              <div class="detail-row"><span class="detail-key">Participant</span><span class="detail-val">${escapeHtml(participant.name)}</span></div>
+              <div class="detail-row"><span class="detail-key">Age Category / Gender</span><span class="detail-val">${escapeHtml(participant.ageCategory)} · ${participant.gender}</span></div>
+              <div class="detail-row"><span class="detail-key">Payment Status</span><span class="detail-val">${statusBadge(paymentStatus)}</span></div>
+              ${collectedBy ? `<div class="detail-row"><span class="detail-key">Collected By</span><span class="detail-val">${escapeHtml(collectedBy)}</span></div>` : ''}
+              ${payeeUpiId ? `<div class="detail-row"><span class="detail-key">Payee UPI ID</span><span class="detail-val mono">${escapeHtml(payeeUpiId)}</span></div>` : ''}
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${registrations.map(({ reg, comp, cat }) => `
+                <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-weight:600; font-size:0.875rem;">${escapeHtml(comp.name)}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(reg.regNumber)}${cat?.name ? ` · ${escapeHtml(cat.name)}` : ''}</div>
+                  </div>
+                  ${statusBadge(reg.paymentStatus)}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      stickyBar.innerHTML = `
+        <div class="desk-sticky-bar-inner">
+          <button type="button" class="btn btn-secondary btn-lg" id="desk-print-btn">${icon('printer')} Print</button>
+          <button type="button" class="btn btn-primary btn-lg" id="desk-add-another" style="flex:1; max-width:260px;">${icon('plus')} Add Another Participant</button>
+        </div>
+      `;
+
+      stickyBar.querySelector('#desk-print-btn').addEventListener('click', () => window.print());
+      stickyBar.querySelector('#desk-add-another').addEventListener('click', () => {
+        draft.name = ''; draft.phone = ''; draft.ageCategoryId = ''; draft.village = '';
+        draft.selectedIds.clear(); draft.transactionRef = ''; draft.receipt = null;
+        step = 1;
+        render();
+      });
+    }
+  }
+
+  return { init };
+})();
+
+document.addEventListener('DOMContentLoaded', () => {
+  window.UtsavOperatorDesk.init();
+});

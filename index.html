@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>UtsavPass — Festival Competition Control Plane</title>
+  <meta name="description" content="UtsavPass modern festival competition management dashboard.">
+  <link rel="icon" type="image/svg+xml" href="assets/icons/favicon.svg">
+  <link rel="stylesheet" href="css/app/tokens.css">
+  <link rel="stylesheet" href="css/app/components.css">
+  <link rel="stylesheet" href="css/app/shell.css">
+  <link rel="stylesheet" href="css/app/pages.css">
+</head>
+<body>
+  <!-- Inline Vector Icon Sprite (Offline Lucide-style 1.75px stroke) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
+    <defs>
+      <symbol id="icon-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+      <symbol id="icon-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+      <symbol id="icon-folder-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/></symbol>
+      <symbol id="icon-clipboard-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+      <symbol id="icon-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="icon-qr-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></symbol>
+      <symbol id="icon-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+      <symbol id="icon-award" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></symbol>
+      <symbol id="icon-credit-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></symbol>
+      <symbol id="icon-radio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></symbol>
+      <symbol id="icon-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="icon-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+      <symbol id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+      <symbol id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+      <symbol id="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></symbol>
+      <symbol id="icon-panel-left-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+      <symbol id="icon-panel-left-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+      <symbol id="icon-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+      <symbol id="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+      <symbol id="icon-external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+      <symbol id="icon-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></symbol>
+      <symbol id="icon-alert-triangle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+      <symbol id="icon-alert-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+      <symbol id="icon-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+      <symbol id="icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="icon-x-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+      <symbol id="icon-user-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></symbol>
+      <symbol id="icon-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z"/></symbol>
+      <symbol id="icon-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+      <symbol id="icon-rotate-ccw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+      <symbol id="icon-arrow-left-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+      <symbol id="icon-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/></symbol>
+    </defs>
+  </svg>
+
+  <div id="auth-gate" style="display:none; min-height:100vh; align-items:center; justify-content:center; padding:20px; background:var(--bg-canvas);"></div>
+
+  <div id="app-shell" class="app-shell" style="display:none;">
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+    <!-- Collapsible Sidebar Navigation -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-header">
+        <a href="#dashboard" class="brand-link">
+          <img src="assets/icons/logo.svg" alt="UtsavPass" class="brand-logo">
+          <div class="brand-name-wrap">
+            <span class="brand-name">UtsavPass</span>
+            <span class="brand-tag">Event OS</span>
+          </div>
+        </a>
+        <button type="button" id="sidebar-collapse-btn" class="sidebar-collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
+          <svg><use href="#icon-panel-left-close"></use></svg>
+        </button>
+      </div>
+
+      <!-- Festival Switcher -->
+      <div class="sidebar-festival-box">
+        <label for="sidebar-festival-selector" class="festival-select-label">Active Festival</label>
+        <select id="sidebar-festival-selector" class="festival-selector"></select>
+      </div>
+
+      <!-- Grouped Nav Items -->
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Overview</div>
+        <button type="button" class="nav-link active" data-route="dashboard">
+          <svg><use href="#icon-dashboard"></use></svg>
+          <span class="nav-label">Dashboard</span>
+        </button>
+
+        <div class="nav-section-label">Event Setup</div>
+        <button type="button" class="nav-link" data-route="competitions">
+          <svg><use href="#icon-trophy"></use></svg>
+          <span class="nav-label">Competitions</span>
+        </button>
+        <button type="button" class="nav-link" data-route="categories">
+          <svg><use href="#icon-folder-tree"></use></svg>
+          <span class="nav-label">Categories</span>
+        </button>
+
+        <div class="nav-section-label">Registration</div>
+        <button type="button" class="nav-link" data-route="registrations">
+          <svg><use href="#icon-clipboard-list"></use></svg>
+          <span class="nav-label">Registrations</span>
+          <span id="nav-badge-registrations" class="nav-badge">0</span>
+        </button>
+        <button type="button" class="nav-link" data-route="participants">
+          <svg><use href="#icon-users"></use></svg>
+          <span class="nav-label">Participants</span>
+        </button>
+        <button type="button" class="nav-link" data-route="operators">
+          <svg><use href="#icon-qr-code"></use></svg>
+          <span class="nav-label">Operators & QR</span>
+        </button>
+
+        <div class="nav-section-label">Live Operations</div>
+        <button type="button" class="nav-link" data-route="heats">
+          <svg><use href="#icon-layers"></use></svg>
+          <span class="nav-label">Heats & Phases</span>
+        </button>
+        <button type="button" class="nav-link" data-route="results">
+          <svg><use href="#icon-award"></use></svg>
+          <span class="nav-label">Results</span>
+        </button>
+        <button type="button" class="nav-link" data-route="payments">
+          <svg><use href="#icon-credit-card"></use></svg>
+          <span class="nav-label">Payments</span>
+          <span id="nav-badge-payments" class="nav-badge" style="background:var(--warning-subtle); color:var(--warning-text); border-color:var(--warning-border);">0</span>
+        </button>
+        <button type="button" class="nav-link" data-route="live-results">
+          <svg><use href="#icon-radio"></use></svg>
+          <span class="nav-label">Live Results</span>
+        </button>
+
+        <div class="nav-section-label">System</div>
+        <button type="button" class="nav-link" data-route="settings">
+          <svg><use href="#icon-settings"></use></svg>
+          <span class="nav-label">Settings</span>
+        </button>
+      </nav>
+
+      <!-- Quick Links to Separate Interfaces -->
+      <div class="sidebar-footer">
+        <a href="operator.html" target="_blank" class="sidebar-ext-link" title="Open Standalone Operator Desk">
+          <span class="sidebar-footer-text">Operator Desk</span>
+          <svg><use href="#icon-external-link"></use></svg>
+        </a>
+        <a href="live.html" target="_blank" class="sidebar-ext-link" title="Open Public Live Portal">
+          <span class="sidebar-footer-text">Public Live Portal</span>
+          <svg><use href="#icon-radio"></use></svg>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand-mini">
+            <img src="assets/icons/logo.svg" alt="UtsavPass" width="28" height="28" style="border-radius:7px;">
+            <span style="font-weight:700; font-size:0.9375rem;">UtsavPass</span>
+          </div>
+          <select id="mobile-festival-selector" class="mobile-fest-select" aria-label="Active Festival"></select>
+          <button type="button" id="desktop-expand-btn" class="desktop-expand-btn" title="Expand sidebar" aria-label="Expand sidebar">
+            <svg width="17" height="17"><use href="#icon-panel-left-open"></use></svg>
+          </button>
+          <div class="breadcrumb">
+            <span id="breadcrumb-group" class="breadcrumb-root">Overview</span>
+            <span class="breadcrumb-sep">/</span>
+            <span id="breadcrumb-current" class="breadcrumb-current">Dashboard</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-search">
+            <svg><use href="#icon-search"></use></svg>
+            <input type="text" id="global-search-input" placeholder="Search competitions, athletes..." autocomplete="off">
+            <span class="kbd-shortcut">/</span>
+            <div id="global-search-popover" class="search-results-popover"></div>
+          </div>
+
+          <div id="notif-dropdown" class="dropdown">
+            <button type="button" id="topbar-notif-btn" class="topbar-icon-btn" title="Notifications" aria-label="Notifications">
+              <svg><use href="#icon-bell"></use></svg>
+              <span id="topbar-notif-dot" class="notif-dot"></span>
+            </button>
+            <div class="dropdown-menu" style="width:300px;">
+              <div class="dropdown-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-weight:600; font-size:0.8125rem;">Notifications</span>
+                <button type="button" id="mark-all-read-btn" style="font-size:0.75rem; color:var(--accent-text); font-weight:500;">Mark all read</button>
+              </div>
+              <div id="notif-dropdown-list"></div>
+            </div>
+          </div>
+
+          <button type="button" id="topbar-theme-btn" class="topbar-icon-btn" title="Toggle Theme" aria-label="Toggle Theme">
+            <svg><use href="#icon-moon"></use></svg>
+          </button>
+
+          <div id="profile-dropdown" class="dropdown">
+            <button type="button" id="topbar-profile-btn" class="profile-btn">
+              <span id="topbar-profile-avatar" class="profile-avatar">AC</span>
+              <span id="topbar-profile-name" class="profile-name">Arindam</span>
+            </button>
+            <div class="dropdown-menu">
+              <div class="dropdown-header">
+                <div id="profile-menu-fullname" style="font-weight:600; font-size:0.8125rem;">Main Controller</div>
+                <div id="profile-menu-role" style="font-size:0.75rem; color:var(--text-muted);">Main Controller · Scoped</div>
+              </div>
+              <a href="live.html" target="_blank" class="dropdown-item">
+                <svg><use href="#icon-radio"></use></svg> Open Public Live Results
+              </a>
+              <div class="dropdown-divider"></div>
+              <button type="button" id="profile-go-settings" class="dropdown-item">
+                <svg><use href="#icon-settings"></use></svg> Festival Settings
+              </button>
+              <button type="button" id="profile-sign-out" class="dropdown-item" style="color:var(--danger);">
+                <svg><use href="#icon-x-circle"></use></svg> Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="page-content" class="page-content"></main>
+    </div>
+
+    <!-- Fixed Mobile Bottom Navigation Bar (<= 1023px) -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Bottom Navigation">
+      <button type="button" class="bottom-nav-btn active" data-route="dashboard">
+        <svg><use href="#icon-dashboard"></use></svg>
+        <span>Home</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-route="registrations">
+        <svg><use href="#icon-clipboard-list"></use></svg>
+        <span>Registrations</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-route="heats">
+        <svg><use href="#icon-layers"></use></svg>
+        <span>Heats</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-route="results">
+        <svg><use href="#icon-award"></use></svg>
+        <span>Results</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" id="bottom-nav-more">
+        <svg><use href="#icon-menu"></use></svg>
+        <span>More</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Scripts -->
+  <script src="js/app/config.js"></script>
+  <script src="js/app/utils/helpers.js"></script>
+  <script src="js/app/utils/qr.js"></script>
+  <script src="js/app/services/supabase-client.js"></script>
+  <script src="js/app/data/mock-data.js"></script>
+  <script src="js/app/services/store.js"></script>
+  <script src="js/app/components/ui.js"></script>
+  <script src="js/app/components/charts.js"></script>
+  <script src="js/app/pages/dashboard.js"></script>
+  <script src="js/app/pages/competitions.js"></script>
+  <script src="js/app/pages/categories.js"></script>
+  <script src="js/app/pages/registrations.js"></script>
+  <script src="js/app/pages/participants.js"></script>
+  <script src="js/app/pages/operators.js"></script>
+  <script src="js/app/pages/heats.js"></script>
+  <script src="js/app/pages/results.js"></script>
+  <script src="js/app/pages/payments.js"></script>
+  <script src="js/app/pages/live-results-admin.js"></script>
+  <script src="js/app/pages/settings.js"></script>
+  <script src="js/app/main.js"></script>
+</body>
+</html>

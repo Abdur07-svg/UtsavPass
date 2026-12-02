@@ -1,0 +1,516 @@
+/**
+ * Screen H: Results Management (Desktop Table + Mobile Low-Scroll Card Entry & Focus Mode)
+ */
+window.UtsavPages = window.UtsavPages || {};
+
+window.UtsavPages.results = (function () {
+  const { escapeHtml, formatDateTime } = window.UtsavHelpers;
+  const { icon, statusBadge, openModal, closeModal, confirmDialog, toast, emptyState } = window.UtsavUI;
+
+  let sel = {
+    competitionId: null,
+    categoryId: null,
+    phaseId: null,
+    heatId: null,
+    activeTab: 'entry',
+    mobileFocusMode: false,
+    focusIdx: 0,
+    unsavedBuffer: {} // key: `${heatId}_${participantId}` -> { rawValue, status }
+  };
+
+  function render(container) {
+    const fest = window.UtsavStore.getActiveFestival();
+    const comps = window.UtsavStore.getCompetitions(fest.id);
+    const allCats = window.UtsavStore.getCategories(fest.id);
+    const allPhases = window.UtsavStore.getPhases(fest.id);
+    const allHeats = window.UtsavStore.getHeats(fest.id);
+    const parts = window.UtsavStore.getParticipants(fest.id);
+    const allResults = window.UtsavStore.getResults(fest.id);
+    const history = window.UtsavStore.getResultHistory(fest.id);
+
+    if (!sel.competitionId || !comps.some(c => c.id === sel.competitionId)) {
+      sel.competitionId = comps[0]?.id || null;
+    }
+    const comp = comps.find(c => c.id === sel.competitionId);
+    const compCats = allCats.filter(ct => ct.competitionId === sel.competitionId);
+    if (!sel.categoryId || !compCats.some(ct => ct.id === sel.categoryId)) {
+      sel.categoryId = compCats[0]?.id || null;
+    }
+    const catPhases = allPhases.filter(ph => ph.competitionId === sel.competitionId && ph.categoryId === sel.categoryId);
+    if (!sel.phaseId || !catPhases.some(ph => ph.id === sel.phaseId)) {
+      sel.phaseId = catPhases[0]?.id || null;
+    }
+    const phaseHeats = allHeats.filter(h => h.phaseId === sel.phaseId);
+    if (!sel.heatId || !phaseHeats.some(h => h.id === sel.heatId)) {
+      sel.heatId = phaseHeats[0]?.id || null;
+    }
+
+    const activeHeat = phaseHeats.find(h => h.id === sel.heatId);
+    const heatResults = activeHeat ? allResults.filter(r => r.heatId === activeHeat.id) : [];
+
+    let heatWorkflow = 'draft';
+    if (heatResults.length > 0) {
+      if (heatResults.every(r => r.workflowState === 'published')) heatWorkflow = 'published';
+      else if (heatResults.every(r => r.workflowState === 'finalized' || r.workflowState === 'published')) heatWorkflow = 'finalized';
+    }
+
+    const unitLabel = comp?.resultUnit === 'time_seconds' ? 'Sec (s)'
+      : comp?.resultUnit === 'distance_meters' ? 'Meters (m)'
+      : comp?.resultUnit === 'points_marks' ? 'Points'
+      : 'Rank';
+
+    const unsavedCount = activeHeat
+      ? activeHeat.lanes.filter(l => Boolean(sel.unsavedBuffer[`${activeHeat.id}_${l.participantId}`])).length
+      : 0;
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Results Entry</h1>
+          <p class="page-subtitle">${escapeHtml(comp?.name || '')} · ${unitLabel}</p>
+        </div>
+        <div class="page-actions desktop-only-block">
+          ${activeHeat && heatResults.length > 0 ? `
+            <button type="button" class="btn btn-secondary" id="btn-finalize-preview">
+              ${icon('check-circle')} ${heatWorkflow === 'draft' ? 'Finalize Preview' : 'Finalized'}
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-publish-results" ${heatWorkflow === 'published' ? 'disabled' : ''}>
+              ${icon('radio')} ${heatWorkflow === 'published' ? 'Published Live' : 'Publish Live'}
+            </button>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="tabs-bar">
+        <button type="button" class="tab-btn ${sel.activeTab === 'entry' ? 'active' : ''}" data-res-tab="entry">Result Entry</button>
+        <button type="button" class="tab-btn ${sel.activeTab === 'history' ? 'active' : ''}" data-res-tab="history">Audit History (${history.length})</button>
+      </div>
+
+      ${sel.activeTab === 'history' ? renderHistoryTab(history) : `
+        <!-- Compact Selector Bar -->
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-body" style="padding:12px 14px; display:flex; flex-direction:column; gap:10px;">
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label class="form-label">Competition</label>
+                <select id="res-sel-comp" class="form-select">
+                  ${comps.map(c => `<option value="${c.id}" ${sel.competitionId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Category</label>
+                <select id="res-sel-cat" class="form-select">
+                  ${compCats.length ? compCats.map(ct => `<option value="${ct.id}" ${sel.categoryId === ct.id ? 'selected' : ''}>${escapeHtml(ct.name)}</option>`).join('') : '<option value="">None</option>'}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Phase</label>
+                <select id="res-sel-phase" class="form-select">
+                  ${catPhases.length ? catPhases.map(ph => `<option value="${ph.id}" ${sel.phaseId === ph.id ? 'selected' : ''}>${escapeHtml(ph.name)}</option>`).join('') : '<option value="">None</option>'}
+                </select>
+              </div>
+            </div>
+            ${phaseHeats.length ? `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div class="chips-scroller" style="flex:1;">
+                  ${phaseHeats.map(h => `
+                    <button type="button" class="filter-chip ${sel.heatId === h.id ? 'active' : ''}" data-res-heat-chip="${h.id}">
+                      ${escapeHtml(h.name)} (${h.lanes.length})
+                    </button>
+                  `).join('')}
+                </div>
+                ${statusBadge(heatWorkflow)}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        ${!activeHeat ? `
+          <div class="card">
+            ${emptyState({
+              iconName: 'award',
+              title: 'No heat available',
+              desc: 'Generate heats under Heats & Phases first to enter participant results.',
+              actionHtml: `<button type="button" class="btn btn-primary btn-sm" id="btn-go-heats">Go to Heats</button>`
+            })}
+          </div>
+        ` : `
+          <div class="card has-sticky-action-bar">
+            <div class="card-header" style="padding:12px 16px;">
+              <div>
+                <h3 class="card-title">${escapeHtml(activeHeat.name)} · ${activeHeat.lanes.length} Athletes</h3>
+                <p class="card-subtitle">Measuring ${unitLabel} (${comp?.rankingOrder === 'asc' ? 'Lowest Wins' : 'Highest Wins'})</p>
+              </div>
+              <div class="mobile-only-block">
+                <button type="button" class="btn btn-sm ${sel.mobileFocusMode ? 'btn-primary' : 'btn-secondary'}" id="btn-toggle-focus">
+                  ${sel.mobileFocusMode ? 'List View' : '1-by-1 Focus'}
+                </button>
+              </div>
+            </div>
+
+            <!-- Desktop Inline Table -->
+            <div class="table-wrap desktop-table-only">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Lane</th>
+                    <th>Bib #</th>
+                    <th>Participant</th>
+                    <th>Result (${unitLabel})</th>
+                    <th>Status</th>
+                    <th>Rank</th>
+                    <th style="text-align:right;">Save</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${activeHeat.lanes.map(l => {
+                    const p = parts.find(x => x.id === l.participantId);
+                    const r = heatResults.find(res => res.participantId === l.participantId);
+                    const buf = sel.unsavedBuffer[`${activeHeat.id}_${l.participantId}`];
+                    const curVal = buf ? buf.rawValue : (r?.rawValue || '');
+                    const st = buf ? buf.status : (r?.status || 'completed');
+                    const rankClass = r?.rank === 1 ? 'rank-1' : r?.rank === 2 ? 'rank-2' : r?.rank === 3 ? 'rank-3' : 'rank-other';
+                    return `
+                      <tr>
+                        <td class="tabular-nums">Lane ${l.lane}</td>
+                        <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p?.bibNumber || '—')}</td>
+                        <td>
+                          <div class="cell-primary">${escapeHtml(p?.name || '—')}</div>
+                          <div class="cell-sub">${p?.age || ''} yrs · ${escapeHtml(p?.gender || '')}</div>
+                        </td>
+                        <td>
+                          <input type="text" inputmode="decimal" class="result-input" data-desk-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="0.00" ${st !== 'completed' ? 'disabled' : ''}>
+                        </td>
+                        <td>
+                          <select class="form-select" style="height:34px; width:136px; font-size:0.8125rem;" data-desk-status="${l.participantId}">
+                            <option value="completed" ${st === 'completed' ? 'selected' : ''}>Completed</option>
+                            <option value="dns" ${st === 'dns' ? 'selected' : ''}>DNS</option>
+                            <option value="dnf" ${st === 'dnf' ? 'selected' : ''}>DNF</option>
+                            <option value="disqualified" ${st === 'disqualified' ? 'selected' : ''}>Disqualified</option>
+                          </select>
+                        </td>
+                        <td>
+                          ${r?.rank ? `
+                            <div style="display:flex; align-items:center; gap:6px;">
+                              <span class="rank-medal ${rankClass}">#${r.rank}</span>
+                              ${r.isTied ? `<span class="badge badge-warning">Tie</span>` : ''}
+                            </div>
+                          ` : st !== 'completed' ? statusBadge(st) : '<span style="color:var(--text-muted);">—</span>'}
+                        </td>
+                        <td style="text-align:right;">
+                          <button type="button" class="btn btn-sm ${buf ? 'btn-primary' : 'btn-secondary'}" data-save-row="${l.participantId}">${buf ? 'Save *' : 'Update'}</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Mobile Result Entry (Compact List OR 1-by-1 Focus Card) -->
+            <div class="mobile-only-block" id="mobile-result-area">
+              ${sel.mobileFocusMode ? renderMobileFocusEditor(activeHeat, parts, heatResults, unitLabel) : renderMobileResultList(activeHeat, parts, heatResults)}
+            </div>
+
+            <div class="card-footer desktop-only-block">
+              <span style="font-size:0.8125rem; color:var(--text-secondary);">Auto-ranking with standard tie handling (1, 1, 3, 4).</span>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-save-all-rows">Save Draft (${unsavedCount} unsaved)</button>
+            </div>
+          </div>
+
+          <!-- Mobile Sticky Primary Action Bar -->
+          <div class="mobile-sticky-bar">
+            <button type="button" class="btn btn-secondary" id="mob-save-draft" style="flex:1;">
+              Save Draft ${unsavedCount > 0 ? `(${unsavedCount})` : ''}
+            </button>
+            <button type="button" class="btn btn-primary" id="mob-publish-btn" style="flex:1;" ${heatWorkflow === 'published' ? 'disabled' : ''}>
+              ${heatWorkflow === 'draft' ? 'Finalize / Publish' : heatWorkflow === 'finalized' ? 'Publish Live' : 'Published'}
+            </button>
+          </div>
+        `}
+      `}
+    `;
+
+    bindEvents(container, activeHeat, heatResults, parts, comp, heatWorkflow);
+  }
+
+  function renderMobileResultList(heat, parts, heatResults) {
+    return heat.lanes.map(l => {
+      const p = parts.find(x => x.id === l.participantId);
+      const r = heatResults.find(res => res.participantId === l.participantId);
+      const buf = sel.unsavedBuffer[`${heat.id}_${l.participantId}`];
+      const curVal = buf ? buf.rawValue : (r?.rawValue || '');
+      const st = buf ? buf.status : (r?.status || 'completed');
+      const isUnsaved = Boolean(buf);
+      const rankClass = r?.rank === 1 ? 'rank-1' : r?.rank === 2 ? 'rank-2' : r?.rank === 3 ? 'rank-3' : 'rank-other';
+
+      return `
+        <div class="mobile-result-card">
+          <div class="mobile-result-top">
+            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+              <span class="lane-pill">${l.lane}</span>
+              <div style="min-width:0;">
+                <div class="cell-primary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p?.name || '—')}</div>
+                <div class="cell-sub mono">${escapeHtml(p?.bibNumber || '')} · <span class="save-dot ${isUnsaved ? 'unsaved' : ''}">${isUnsaved ? 'Unsaved' : 'Saved'}</span></div>
+              </div>
+            </div>
+            ${r?.rank ? `<span class="rank-medal ${rankClass}">#${r.rank}${r.isTied ? 'T' : ''}</span>` : st !== 'completed' ? statusBadge(st) : ''}
+          </div>
+          <div class="mobile-result-controls">
+            <input type="text" inputmode="decimal" class="result-input" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="Enter score / time" ${st !== 'completed' ? 'disabled' : ''}>
+            <select class="form-select" data-mob-status="${l.participantId}" style="height:44px;">
+              <option value="completed" ${st === 'completed' ? 'selected' : ''}>Completed</option>
+              <option value="dns" ${st === 'dns' ? 'selected' : ''}>DNS</option>
+              <option value="dnf" ${st === 'dnf' ? 'selected' : ''}>DNF</option>
+              <option value="disqualified" ${st === 'disqualified' ? 'selected' : ''}>DQ</option>
+            </select>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderMobileFocusEditor(heat, parts, heatResults, unitLabel) {
+    if (heat.lanes.length === 0) return '';
+    if (sel.focusIdx >= heat.lanes.length) sel.focusIdx = 0;
+    const l = heat.lanes[sel.focusIdx];
+    const p = parts.find(x => x.id === l.participantId);
+    const r = heatResults.find(res => res.participantId === l.participantId);
+    const buf = sel.unsavedBuffer[`${heat.id}_${l.participantId}`];
+    const curVal = buf ? buf.rawValue : (r?.rawValue || '');
+    const st = buf ? buf.status : (r?.status || 'completed');
+
+    return `
+      <div style="padding:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <span class="badge badge-neutral">Athlete ${sel.focusIdx + 1} of ${heat.lanes.length}</span>
+          <span class="save-dot ${buf ? 'unsaved' : ''}">${buf ? 'Unsaved change' : 'Saved'}</span>
+        </div>
+        <div style="padding:14px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle); margin-bottom:14px;">
+          <div style="font-size:1.05rem; font-weight:600;">${escapeHtml(p?.name || '—')}</div>
+          <div style="font-size:0.8125rem; color:var(--text-secondary);">Lane ${l.lane} · <span class="mono">${escapeHtml(p?.bibNumber || '')}</span> · ${r?.rank ? `Current Rank #${r.rank}` : 'Unranked'}</div>
+        </div>
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="form-group">
+            <label class="form-label">Result (${unitLabel})</label>
+            <input type="text" inputmode="decimal" class="result-input" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="0.00" ${st !== 'completed' ? 'disabled' : ''}>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select class="form-select" data-mob-status="${l.participantId}">
+              <option value="completed" ${st === 'completed' ? 'selected' : ''}>Completed</option>
+              <option value="dns" ${st === 'dns' ? 'selected' : ''}>DNS (Did Not Start)</option>
+              <option value="dnf" ${st === 'dnf' ? 'selected' : ''}>DNF (Did Not Finish)</option>
+              <option value="disqualified" ${st === 'disqualified' ? 'selected' : ''}>Disqualified</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary" id="focus-prev" style="flex:1;" ${sel.focusIdx === 0 ? 'disabled' : ''}>← Prev</button>
+          <button type="button" class="btn btn-primary" id="focus-next" style="flex:1;">${sel.focusIdx < heat.lanes.length - 1 ? 'Save & Next →' : 'Save Current'}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindEvents(container, activeHeat, heatResults, parts, comp, heatWorkflow) {
+    container.querySelectorAll('[data-res-tab]').forEach(btn => {
+      btn.addEventListener('click', () => { sel.activeTab = btn.dataset.resTab; render(container); });
+    });
+    if (sel.activeTab === 'history') return;
+
+    container.querySelector('#res-sel-comp')?.addEventListener('change', (e) => { sel.competitionId = e.target.value; sel.categoryId = null; sel.phaseId = null; sel.heatId = null; render(container); });
+    container.querySelector('#res-sel-cat')?.addEventListener('change', (e) => { sel.categoryId = e.target.value; sel.phaseId = null; sel.heatId = null; render(container); });
+    container.querySelector('#res-sel-phase')?.addEventListener('change', (e) => { sel.phaseId = e.target.value; sel.heatId = null; render(container); });
+    container.querySelectorAll('[data-res-heat-chip]').forEach(chip => {
+      chip.addEventListener('click', () => { sel.heatId = chip.dataset.resHeatChip; sel.focusIdx = 0; render(container); });
+    });
+
+    container.querySelector('#btn-go-heats')?.addEventListener('click', () => window.UtsavMain.navigate('heats'));
+    if (!activeHeat) return;
+
+    container.querySelector('#btn-toggle-focus')?.addEventListener('click', () => {
+      sel.mobileFocusMode = !sel.mobileFocusMode;
+      render(container);
+    });
+
+    // Buffer unsaved edits across both desktop & mobile inputs
+    const bufferChange = (pid, rawValue, status) => {
+      sel.unsavedBuffer[`${activeHeat.id}_${pid}`] = { rawValue, status };
+    };
+
+    container.querySelectorAll('[data-desk-val], [data-mob-val]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const pid = inp.dataset.deskVal || inp.dataset.mobVal;
+        const stEl = container.querySelector(`[data-desk-status="${pid}"]`) || container.querySelector(`[data-mob-status="${pid}"]`);
+        bufferChange(pid, inp.value, stEl ? stEl.value : 'completed');
+      });
+    });
+
+    container.querySelectorAll('[data-desk-status], [data-mob-status]').forEach(select => {
+      select.addEventListener('change', () => {
+        const pid = select.dataset.deskStatus || select.dataset.mobStatus;
+        const valEl = container.querySelector(`[data-desk-val="${pid}"]`) || container.querySelector(`[data-mob-val="${pid}"]`);
+        if (valEl) valEl.disabled = select.value !== 'completed';
+        bufferChange(pid, select.value === 'completed' && valEl ? valEl.value : '', select.value);
+        render(container);
+      });
+    });
+
+    const saveAllBuffered = async () => {
+      for (const l of activeHeat.lanes) {
+        const key = `${activeHeat.id}_${l.participantId}`;
+        const buf = sel.unsavedBuffer[key];
+        const valEl = container.querySelector(`[data-desk-val="${l.participantId}"]`) || container.querySelector(`[data-mob-val="${l.participantId}"]`);
+        const stEl = container.querySelector(`[data-desk-status="${l.participantId}"]`) || container.querySelector(`[data-mob-status="${l.participantId}"]`);
+        if (buf || valEl) {
+          const st = buf ? buf.status : (stEl?.value || 'completed');
+          const rv = buf ? buf.rawValue : (valEl?.value || '');
+          if (rv !== '' || st !== 'completed') {
+            await window.UtsavStore.upsertHeatResult({
+              heatId: activeHeat.id,
+              participantId: l.participantId,
+              rawValue: st === 'completed' ? rv : '',
+              status: st
+            });
+          }
+          delete sel.unsavedBuffer[key];
+        }
+      }
+    };
+
+    container.querySelectorAll('[data-save-row]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.dataset.saveRow;
+        const valEl = container.querySelector(`[data-desk-val="${pid}"]`);
+        const stEl = container.querySelector(`[data-desk-status="${pid}"]`);
+        const res = await window.UtsavStore.upsertHeatResult({
+          heatId: activeHeat.id,
+          participantId: pid,
+          rawValue: stEl.value === 'completed' ? valEl.value : '',
+          status: stEl.value
+        });
+        if (res && res.ok === false) { toast('Error', res.error, 'danger'); return; }
+        delete sel.unsavedBuffer[`${activeHeat.id}_${pid}`];
+        toast('Result Saved', 'Rank & ties updated.', 'success');
+        render(container);
+      });
+    });
+
+    const handleSaveDraft = async () => {
+      await saveAllBuffered();
+      toast('Draft Saved', 'All entries saved and ranked.', 'success');
+      render(container);
+    };
+
+    container.querySelector('#btn-save-all-rows')?.addEventListener('click', handleSaveDraft);
+    container.querySelector('#mob-save-draft')?.addEventListener('click', handleSaveDraft);
+
+    // Focus 1-by-1 buttons
+    container.querySelector('#focus-prev')?.addEventListener('click', () => {
+      if (sel.focusIdx > 0) { sel.focusIdx--; render(container); }
+    });
+    container.querySelector('#focus-next')?.addEventListener('click', async () => {
+      await saveAllBuffered();
+      if (sel.focusIdx < activeHeat.lanes.length - 1) sel.focusIdx++;
+      else toast('Heat Saved', 'All entered values saved.', 'success');
+      render(container);
+    });
+
+    const openFinalizeOrPublishModal = async () => {
+      await saveAllBuffered();
+      const latestRes = window.UtsavStore.getResults(comp.festivalId).filter(r => r.heatId === activeHeat.id).sort((a, b) => (a.rank || 999) - (b.rank || 999));
+      const modal = openModal({
+        title: `Finalize & Publish — ${activeHeat.name}`,
+        bodyHtml: `
+          <p style="font-size:0.875rem; color:var(--text-secondary); margin-bottom:12px;">Review standings before finalizing or broadcasting live:</p>
+          <div class="detail-list">
+            ${latestRes.length ? latestRes.map(r => {
+              const p = parts.find(x => x.id === r.participantId);
+              return `
+                <div class="detail-row">
+                  <span class="detail-key">${r.rank ? `#${r.rank}${r.isTied ? ' (Tie)' : ''}` : r.status.toUpperCase()} · ${escapeHtml(p?.name || '')}</span>
+                  <span class="detail-val mono">${escapeHtml(r.rawValue || '—')}</span>
+                </div>
+              `;
+            }).join('') : '<div style="font-size:0.875rem; color:var(--text-muted);">No results saved yet.</div>'}
+          </div>
+        `,
+        footerHtml: `
+          <button type="button" class="btn btn-secondary" id="fp-finalize">Finalize Only</button>
+          <button type="button" class="btn btn-primary" id="fp-publish">${icon('radio')} Publish Live</button>
+        `
+      });
+      modal.querySelector('#fp-finalize').addEventListener('click', async () => {
+        const res = await window.UtsavStore.transitionHeatResultsWorkflow(activeHeat.id, 'finalized');
+        closeModal();
+        if (!res.ok) toast('Error', res.error, 'danger');
+        else { toast('Results Finalized', `${res.count} results finalized.`, 'success'); render(container); }
+      });
+      modal.querySelector('#fp-publish').addEventListener('click', async () => {
+        const res = await window.UtsavStore.transitionHeatResultsWorkflow(activeHeat.id, 'published');
+        closeModal();
+        if (!res.ok) toast('Error', res.error, 'danger');
+        else { toast('Published Live', 'Public Live Portal updated.', 'success'); render(container); }
+      });
+    };
+
+    container.querySelector('#btn-finalize-preview')?.addEventListener('click', openFinalizeOrPublishModal);
+    container.querySelector('#mob-publish-btn')?.addEventListener('click', openFinalizeOrPublishModal);
+
+    container.querySelector('#btn-publish-results')?.addEventListener('click', () => {
+      confirmDialog({
+        title: 'Publish Results Live',
+        message: `Publish ${comp?.name} (${activeHeat.name}) to spectators on the Public Live Portal?`,
+        confirmLabel: 'Publish Live',
+        onConfirm: async () => {
+          const res = await window.UtsavStore.transitionHeatResultsWorkflow(activeHeat.id, 'published');
+          if (!res.ok) toast('Error', res.error, 'danger');
+          else { toast('Published Live', 'Public Live Portal updated.', 'success'); render(container); }
+        }
+      });
+    });
+  }
+
+  function renderHistoryTab(history) {
+    if (history.length === 0) {
+      return `<div class="card">${emptyState({ iconName: 'clock', title: 'No result corrections logged', desc: 'Edits to entered results are automatically archived here.' })}</div>`;
+    }
+    return `
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Result Audit History</h3></div>
+        <div class="table-wrap desktop-table-only">
+          <table class="data-table">
+            <thead><tr><th>Time</th><th>Participant</th><th>Competition</th><th>Change</th><th>Reason</th><th>Actor</th></tr></thead>
+            <tbody>
+              ${history.map(h => `
+                <tr>
+                  <td style="font-size:0.8125rem; color:var(--text-secondary);">${formatDateTime(h.timestamp)}</td>
+                  <td class="cell-primary">${escapeHtml(h.participantName)}</td>
+                  <td>${escapeHtml(h.competitionName)}</td>
+                  <td class="mono"><span style="color:var(--text-muted); text-decoration:line-through;">${escapeHtml(h.oldValue)}</span> → <strong>${escapeHtml(h.newValue)}</strong></td>
+                  <td style="font-size:0.8125rem;">${escapeHtml(h.reason)}</td>
+                  <td style="font-size:0.8125rem;">${escapeHtml(h.actor)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="mobile-cards-list">
+          ${history.map(h => `
+            <div class="mobile-item-card">
+              <div class="mobile-item-top">
+                <strong style="font-size:0.875rem;">${escapeHtml(h.participantName)}</strong>
+                <span class="mono" style="font-size:0.8125rem;">${escapeHtml(h.oldValue)} → <strong>${escapeHtml(h.newValue)}</strong></span>
+              </div>
+              <div class="cell-sub">${escapeHtml(h.competitionName)} · ${escapeHtml(h.reason)}</div>
+              <div class="cell-sub">${escapeHtml(h.actor)} · ${formatDateTime(h.timestamp)}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  return { render };
+})();
