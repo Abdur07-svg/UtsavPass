@@ -237,6 +237,14 @@ window.UtsavPages.operators = (function () {
 
   function openAddOperatorModal(onSaved) {
     const isDemo = window.UtsavStore.isDemoMode();
+    const fest = window.UtsavStore.getActiveFestival();
+    const existingCodes = new Set(
+      (fest ? window.UtsavStore.getOperators(fest.id) : []).map(o => String(o.deskCode || '').toUpperCase())
+    );
+    let nextNum = existingCodes.size + 1;
+    while (existingCodes.has(`DESK-${String(nextNum).padStart(2, '0')}`)) nextNum++;
+    const suggestedCode = `DESK-${String(nextNum).padStart(2, '0')}`;
+
     const modal = openModal({
       title: 'Add Registration Operator',
       bodyHtml: `
@@ -252,7 +260,7 @@ window.UtsavPages.operators = (function () {
           </div>
           <div class="form-group">
             <label class="form-label">Desk Code <span class="req">*</span></label>
-            <input type="text" name="deskCode" class="form-control mono" required placeholder="DESK-04">
+            <input type="text" name="deskCode" class="form-control mono" required placeholder="${suggestedCode}">
           </div>
           <div class="form-group">
             <label class="form-label">Phone Number</label>
@@ -288,7 +296,11 @@ window.UtsavPages.operators = (function () {
       if (!res.ok) {
         subBtn.disabled = false;
         subBtn.textContent = 'Create Operator & Generate QR';
-        toast('Operator Error', res.error || 'Could not create operator.', 'danger');
+        const rawErr = String(res.error || 'Could not create operator.');
+        const friendlyErr = rawErr.includes('uq_festival_operator_code')
+          ? `Desk Code "${String(fd.get('deskCode') || '').trim().toUpperCase()}" already exists in this festival. Use a unique Desk Code (e.g. ${suggestedCode}), or Regenerate/Delete the existing card.`
+          : rawErr;
+        toast('Operator Error', friendlyErr, 'danger');
         return;
       }
       closeModal();
