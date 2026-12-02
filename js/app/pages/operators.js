@@ -134,6 +134,9 @@ window.UtsavPages.operators = (function () {
                 ${op.tokenStatus === 'active'
                   ? `<button type="button" class="btn btn-sm btn-danger-outline" data-revoke-op="${op.id}">Revoke</button>`
                   : ''}
+                <button type="button" class="btn btn-sm btn-danger-outline" data-del-op="${op.id}" title="Delete Operator">
+                  ${icon('trash')} Delete
+                </button>
               </div>
             </div>
           `;
@@ -203,6 +206,28 @@ window.UtsavPages.operators = (function () {
               return;
             }
             toast('Token Revoked', `${op.name}'s QR link is now disabled.`, 'warning');
+            render(container);
+          }
+        });
+      });
+    });
+
+    container.querySelectorAll('[data-del-op]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const op = ops.find(x => x.id === btn.dataset.delOp);
+        const regCount = regs.filter(r => r.operatorId === op.id).length;
+        confirmDialog({
+          title: 'Delete Operator',
+          message: `Permanently delete ${op.name} (${op.deskCode})? All QR links for this desk will stop working immediately. ${regCount > 0 ? `${regCount} existing registration record(s) will remain safely preserved.` : ''}`.trim(),
+          confirmLabel: 'Delete Operator',
+          danger: true,
+          onConfirm: async () => {
+            const res = await window.UtsavStore.deleteOperator(op.id);
+            if (!res.ok) {
+              toast('Delete Failed', res.error || 'Could not delete operator.', 'danger');
+              return;
+            }
+            toast('Operator Deleted', `${op.name} (${op.deskCode}) was removed.`, 'warning');
             render(container);
           }
         });

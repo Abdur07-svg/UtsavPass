@@ -1426,6 +1426,33 @@ window.UtsavStore = (function () {
     return { ok: true, operator: op, rawToken: newTok };
   }
 
+  async function deleteOperator(opId, reason = 'Removed by Main Controller') {
+    const festId = activeFestId();
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('delete_operator_as_controller', {
+        p_festival_id: festId,
+        p_operator_id: opId,
+        p_reason: reason
+      }, { scope: 'controller' });
+
+      if (!rpcRes.ok || !rpcRes.data?.ok) {
+        return { ok: false, error: rpcRes.error || 'Only Main Controller can delete operators.' };
+      }
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true, ...rpcRes.data };
+    }
+
+    const s = getState();
+    const op = s.operators.find(o => o.id === opId && o.festivalId === festId);
+    if (!op) return { ok: false, error: 'Operator not found.' };
+    s.registrations.forEach(r => {
+      if (r.festivalId === festId && r.operatorId === opId) r.operatorId = null;
+    });
+    s.operators = s.operators.filter(o => !(o.id === opId && o.festivalId === festId));
+    save();
+    return { ok: true, operator_id: opId };
+  }
+
   // ---- Heats & Phases ----
   async function autoGenerateHeats({ festivalId, competitionId, categoryId, phaseName, capacity }) {
     const festId = festivalId || activeFestId();
@@ -1854,6 +1881,7 @@ window.UtsavStore = (function () {
     saveOperator,
     revokeOperatorToken,
     regenerateOperatorToken,
+    deleteOperator,
     autoGenerateHeats,
     moveParticipantToHeat,
     upsertHeatResult,
