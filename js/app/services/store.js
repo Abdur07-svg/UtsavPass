@@ -1255,6 +1255,37 @@ window.UtsavStore = (function () {
     };
   }
 
+  async function deleteParticipant(partId, { allowPaidCleanup = true, reason = 'Deleted by Main Controller' } = {}) {
+    const festId = activeFestId();
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('delete_participant_as_controller', {
+        p_festival_id: festId,
+        p_participant_id: partId,
+        p_allow_paid_cleanup: Boolean(allowPaidCleanup),
+        p_reason: reason
+      }, { scope: 'controller' });
+
+      if (!rpcRes.ok || !rpcRes.data?.ok) {
+        return { ok: false, error: rpcRes.error || 'Only Main Controller can delete participants.' };
+      }
+      await loadFestivalDataFromSupabase(festId);
+      return { ok: true, ...rpcRes.data };
+    }
+
+    const s = getState();
+    s.participants = s.participants.filter(p => !(p.id === partId && p.festivalId === festId));
+    s.registrations = s.registrations.filter(r => !(r.participantId === partId && r.festivalId === festId));
+    s.payments = s.payments.filter(pm => !(pm.participantId === partId && pm.festivalId === festId));
+    s.results = s.results.filter(res => !(res.participantId === partId && res.festivalId === festId));
+    s.heats.forEach(h => {
+      if (h.festivalId === festId && Array.isArray(h.participantEntries)) {
+        h.participantEntries = h.participantEntries.filter(e => e.participantId !== partId);
+      }
+    });
+    save();
+    return { ok: true, participant_id: partId };
+  }
+
   // ---- Operators & QR Tokens ----
   async function saveOperator(payload) {
     const festId = payload.festivalId || activeFestId();
@@ -1762,6 +1793,7 @@ window.UtsavStore = (function () {
     resolveCompetitionCategoryMatch,
     matchCategoryForParticipant,
     createRegistrationBatch,
+    deleteParticipant,
     saveOperator,
     revokeOperatorToken,
     regenerateOperatorToken,

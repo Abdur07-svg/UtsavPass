@@ -5,7 +5,7 @@ window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.participants = (function () {
   const { escapeHtml, sortItems } = window.UtsavHelpers;
-  const { icon, statusBadge, openDrawer, emptyState, paginationHtml } = window.UtsavUI;
+  const { icon, statusBadge, openDrawer, closeDrawer, confirmDialog, toast, emptyState, paginationHtml } = window.UtsavUI;
 
   let state = { search: '', gender: 'all', ageGroup: 'all', page: 1, pageSize: 8 };
 
@@ -70,7 +70,7 @@ window.UtsavPages.participants = (function () {
           <div class="table-wrap desktop-table-only">
             <table class="data-table">
               <thead>
-                <tr><th>Bib #</th><th>Participant</th><th>Age Category</th><th>Gender</th><th>Mobile (Optional)</th><th>Events</th><th style="text-align:right;">Profile</th></tr>
+                <tr><th>Bib #</th><th>Participant</th><th>Age Category</th><th>Gender</th><th>Mobile (Optional)</th><th>Events</th><th style="text-align:right;">Actions</th></tr>
               </thead>
               <tbody>
                 ${paged.map(p => {
@@ -84,7 +84,12 @@ window.UtsavPages.participants = (function () {
                       <td style="text-transform:capitalize;">${escapeHtml(p.gender)}</td>
                       <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p.phone || 'Not provided')}</td>
                       <td><div style="display:flex; flex-wrap:wrap; gap:4px;">${regCompNames.map(n => `<span class="badge badge-neutral">${escapeHtml(n)}</span>`).join('')}</div></td>
-                      <td style="text-align:right;"><button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Details</button></td>
+                      <td style="text-align:right;">
+                        <div class="table-actions">
+                          <button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Details</button>
+                          <button type="button" class="btn btn-icon btn-sm btn-ghost" title="Delete participant" data-del-part="${p.id}" style="color:var(--danger);">${icon('trash')}</button>
+                        </div>
+                      </td>
                     </tr>
                   `;
                 }).join('')}
@@ -106,7 +111,10 @@ window.UtsavPages.participants = (function () {
                   </div>
                   <div class="mobile-item-actions">
                     <span class="mono" style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(p.phone || 'No mobile')}</span>
-                    <button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Profile</button>
+                    <div style="display:flex; gap:6px;">
+                      <button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Profile</button>
+                      <button type="button" class="btn btn-sm btn-danger-outline" data-del-part="${p.id}">${icon('trash')}</button>
+                    </div>
                   </div>
                 </div>
               `;
@@ -135,10 +143,38 @@ window.UtsavPages.participants = (function () {
         if (p >= 1 && p <= totalPages) { state.page = p; render(container); }
       });
     });
-    container.querySelectorAll('[data-view-part]').forEach(btn => btn.addEventListener('click', () => openParticipantDrawer(btn.dataset.viewPart)));
+    container.querySelectorAll('[data-view-part]').forEach(btn => btn.addEventListener('click', () => openParticipantDrawer(btn.dataset.viewPart, container)));
+    container.querySelectorAll('[data-del-part]').forEach(btn => btn.addEventListener('click', () => confirmDeleteParticipant(btn.dataset.delPart, container)));
   }
 
-  function openParticipantDrawer(partId) {
+  function confirmDeleteParticipant(partId, container) {
+    const fest = window.UtsavStore.getActiveFestival();
+    const part = window.UtsavStore.getParticipants(fest.id).find(p => p.id === partId);
+    if (!part) return;
+    const pRegs = window.UtsavStore.getRegistrations(fest.id).filter(r => r.participantId === part.id);
+    const hasPaid = pRegs.some(r => r.paymentStatus === 'paid');
+
+    confirmDialog({
+      title: 'Delete Participant',
+      confirmLabel: 'Delete Permanently',
+      danger: true,
+      message: hasPaid
+        ? `Delete "${part.name}" (${part.bibNumber})? Warning: this player has PAID payment record(s). Deleting permanently removes all linked registrations, payments, heat lanes, and results.`
+        : `Delete "${part.name}" (${part.bibNumber}) and all ${pRegs.length} linked event registration(s)?`,
+      onConfirm: async () => {
+        const res = await window.UtsavStore.deleteParticipant(part.id, { allowPaidCleanup: true });
+        if (!res.ok) {
+          toast('Delete Failed', res.error || 'Could not delete participant.', 'danger');
+          return;
+        }
+        closeDrawer();
+        toast('Participant Deleted', `${part.name} (${part.bibNumber}) removed cleanly.`, 'warning');
+        render(container);
+      }
+    });
+  }
+
+  function openParticipantDrawer(partId, container) {
     const fest = window.UtsavStore.getActiveFestival();
     const part = window.UtsavStore.getParticipants(fest.id).find(p => p.id === partId);
     if (!part) return;
@@ -146,7 +182,7 @@ window.UtsavPages.participants = (function () {
     const comps = window.UtsavStore.getCompetitions(fest.id);
     const cats = window.UtsavStore.getCategories(fest.id);
 
-    openDrawer({
+    const drawer = openDrawer({
       title: part.name,
       subtitle: `Bib ${part.bibNumber} · ${fest.shortName}`,
       bodyHtml: `
@@ -170,8 +206,14 @@ window.UtsavPages.participants = (function () {
           }).join('')}
         </div>
       `,
-      footerHtml: `<button type="button" class="btn btn-secondary" style="width:100%;" onclick="window.UtsavUI.closeDrawer()">Close</button>`
+      footerHtml: `
+        <div style="display:flex; gap:8px; width:100%;">
+          <button type="button" id="drawer-del-part" class="btn btn-danger-outline" style="flex:1;">${icon('trash')} Delete Player</button>
+          <button type="button" class="btn btn-secondary" style="flex:1;" onclick="window.UtsavUI.closeDrawer()">Close</button>
+        </div>
+      `
     });
+    drawer?.querySelector('#drawer-del-part')?.addEventListener('click', () => confirmDeleteParticipant(part.id, container));
   }
 
   return { render };
