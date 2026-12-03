@@ -275,6 +275,7 @@ window.UtsavPages.competitions = (function () {
               <option value="time_seconds" ${comp?.resultUnit === 'time_seconds' ? 'selected' : ''}>Time (Seconds)</option>
               <option value="distance_meters" ${comp?.resultUnit === 'distance_meters' ? 'selected' : ''}>Distance (Meters)</option>
               <option value="points_marks" ${comp?.resultUnit === 'points_marks' ? 'selected' : ''}>Points / Marks</option>
+              <option value="count" ${comp?.resultUnit === 'count' ? 'selected' : ''}>Count (Highest Wins)</option>
               <option value="manual_rank" ${comp?.resultUnit === 'manual_rank' ? 'selected' : ''}>Manual Rank</option>
             </select>
           </div>

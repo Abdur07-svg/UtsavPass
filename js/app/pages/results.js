@@ -57,6 +57,7 @@ window.UtsavPages.results = (function () {
     const unitLabel = comp?.resultUnit === 'time_seconds' ? 'Sec (s)'
       : comp?.resultUnit === 'distance_meters' ? 'Meters (m)'
       : comp?.resultUnit === 'points_marks' ? 'Points'
+      : comp?.resultUnit === 'count' ? 'Count'
       : 'Rank';
 
     const unsavedCount = activeHeat
@@ -179,7 +180,7 @@ window.UtsavPages.results = (function () {
                           <div class="cell-sub">${p?.age || ''} yrs · ${escapeHtml(p?.gender || '')}</div>
                         </td>
                         <td>
-                          <input type="text" inputmode="decimal" class="result-input" data-desk-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="0.00" ${st !== 'completed' ? 'disabled' : ''}>
+                          <input type="text" inputmode="${comp?.resultUnit === 'count' ? 'numeric' : 'decimal'}" class="result-input" data-desk-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="${comp?.resultUnit === 'count' ? '0' : '0.00'}" ${st !== 'completed' ? 'disabled' : ''}>
                         </td>
                         <td>
                           <select class="form-select" style="height:34px; width:136px; font-size:0.8125rem;" data-desk-status="${l.participantId}">
