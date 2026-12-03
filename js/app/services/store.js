@@ -1696,7 +1696,10 @@ window.UtsavStore = (function () {
     const laneObj = heat.lanes.find(l => l.participantId === participantId);
     const lane = laneObj ? laneObj.lane : 1;
     const cleanRaw = (rawValue || '').trim();
-    const numVal = cleanRaw !== '' && !isNaN(Number(cleanRaw)) ? Number(cleanRaw) : null;
+    const numMatch = cleanRaw.match(/^\s*(-?\d+(?:\.\d+)?)/);
+    const numVal = cleanRaw !== '' && !isNaN(Number(cleanRaw))
+      ? Number(cleanRaw)
+      : (numMatch ? Number(numMatch[1]) : null);
     const nowIso = new Date().toISOString();
 
     if (!isDemoMode()) {
@@ -1727,8 +1730,26 @@ window.UtsavStore = (function () {
       }
       if (!res.ok) return { ok: false, error: res.error };
       await loadFestivalDataFromSupabase(heat.festivalId);
+      const prevRanks = new Map(
+        getState().results
+          .filter(r => r.heatId === heatId)
+          .map(r => [r.id, { rank: r.rank ?? null, isTied: Boolean(r.isTied) }])
+      );
       recomputeHeatRanks(heatId);
-      return s.results.find(r => r.heatId === heatId && r.participantId === participantId);
+      const changed = getState().results.filter(r => {
+        if (r.heatId !== heatId) return false;
+        const prev = prevRanks.get(r.id);
+        return !prev || prev.rank !== (r.rank ?? null) || prev.isTied !== Boolean(r.isTied);
+      });
+      if (changed.length > 0) {
+        await Promise.all(changed.map(r =>
+          sb.update('results', `id=eq.${encodeURIComponent(r.id)}&festival_id=eq.${encodeURIComponent(heat.festivalId)}`, {
+            rank: r.rank ?? null,
+            is_tied: Boolean(r.isTied)
+          })
+        ));
+      }
+      return getState().results.find(r => r.heatId === heatId && r.participantId === participantId);
     }
 
     let res = s.results.find(r => r.heatId === heatId && r.participantId === participantId);
