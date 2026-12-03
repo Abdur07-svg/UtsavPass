@@ -234,7 +234,7 @@ window.UtsavMain = (function () {
     const state = window.UtsavStore.getState();
 
     const festOptions = festivals.map(f =>
-      `<option value="${f.id}" ${f.id === fest.id ? 'selected' : ''}>${escapeHtml(f.shortName)} (${escapeHtml(f.year)})</option>`
+      `<option value="${f.id}" ${f.id === fest.id ? 'selected' : ''}>${escapeHtml(f.shortName || f.name)}</option>`
     ).join('');
 
     const festSel = document.getElementById('sidebar-festival-selector');
