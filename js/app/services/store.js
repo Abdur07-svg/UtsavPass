@@ -313,24 +313,34 @@ window.UtsavStore = (function () {
       else state.festivals.push(mappedFest);
     }
 
-    state.competitions = (compRes.data || []).map(c => ({
-      id: c.id,
-      festivalId: c.festival_id,
-      code: c.code,
-      name: c.name,
-      group: c.category_group || 'General',
-      status: c.is_active ? 'active' : 'completed',
-      isPaid: Boolean(c.is_paid),
-      feeAmount: Number(c.fee_amount || 0),
-      capacity: Number(c.max_participants || 50),
-      genderRule: c.gender_rule || 'all',
-      resultUnit: c.result_unit || 'time_seconds',
-      rankingOrder: c.ranking_order || 'asc',
-      scheduleTime: c.schedule_time || '',
-      venueSpot: c.venue_spot || ''
-    }));
+    const rawCats = catRes.data || [];
+    state.competitions = (compRes.data || []).map(c => {
+      const linkedCats = rawCats.filter(ct => ct.competition_id === c.id && ct.is_active !== false);
+      const derivedMin = linkedCats.length ? Math.min(...linkedCats.map(ct => Number(ct.min_age ?? 5))) : 5;
+      const derivedMax = linkedCats.length ? Math.max(...linkedCats.map(ct => Number(ct.max_age ?? 60))) : 60;
+      return {
+        id: c.id,
+        festivalId: c.festival_id,
+        code: c.code,
+        name: c.name,
+        group: c.category_group || 'General',
+        status: c.is_active ? 'active' : 'completed',
+        isPaid: Boolean(c.is_paid),
+        feeAmount: Number(c.fee_amount || 0),
+        capacity: Number(c.max_participants || 50),
+        minAge: c.min_age !== null && c.min_age !== undefined ? Number(c.min_age) : derivedMin,
+        maxAge: c.max_age !== null && c.max_age !== undefined ? Number(c.max_age) : derivedMax,
+        openDate: c.open_date || '',
+        closeDate: c.close_date || '',
+        genderRule: c.gender_rule || 'all',
+        resultUnit: c.result_unit || 'time_seconds',
+        rankingOrder: c.ranking_order || 'asc',
+        scheduleTime: c.schedule_time || '',
+        venueSpot: c.venue_spot || ''
+      };
+    });
 
-    state.categories = (catRes.data || []).map(cat => ({
+    state.categories = rawCats.map(cat => ({
       id: cat.id,
       festivalId: cat.festival_id,
       competitionId: cat.competition_id,
@@ -914,7 +924,7 @@ window.UtsavStore = (function () {
     }
 
     if (!isDemoMode()) {
-      const dbRow = {
+      const baseRow = {
         festival_id: festId,
         code: finalCode,
         name: payload.name,
@@ -930,12 +940,32 @@ window.UtsavStore = (function () {
         venue_spot: payload.venueSpot || '',
         is_active: payload.status !== 'completed'
       };
-      const res = payload.id
+      const dbRow = {
+        ...baseRow,
+        min_age: Number.isFinite(Number(payload.minAge)) ? Number(payload.minAge) : 5,
+        max_age: Number.isFinite(Number(payload.maxAge)) ? Number(payload.maxAge) : 60,
+        open_date: payload.openDate || null,
+        close_date: payload.closeDate || null
+      };
+      let fallbackUsed = false;
+      let res = payload.id
         ? await window.UtsavSupabase.update('competitions', `id=eq.${encodeURIComponent(payload.id)}&festival_id=eq.${encodeURIComponent(festId)}`, dbRow)
         : await window.UtsavSupabase.insert('competitions', dbRow);
+      if (!res.ok && /min_age|max_age|open_date|close_date|schema cache/i.test(String(res.error || ''))) {
+        fallbackUsed = true;
+        res = payload.id
+          ? await window.UtsavSupabase.update('competitions', `id=eq.${encodeURIComponent(payload.id)}&festival_id=eq.${encodeURIComponent(festId)}`, baseRow)
+          : await window.UtsavSupabase.insert('competitions', baseRow);
+      }
       if (!res.ok) return { ok: false, error: res.error };
       await loadFestivalDataFromSupabase(festId);
-      return { ok: true, competition: res.data?.[0] };
+      return {
+        ok: true,
+        competition: res.data?.[0],
+        schemaWarning: fallbackUsed
+          ? 'Run 028_competition_age_and_window_columns.sql in Supabase SQL Editor so Min/Max Age & Open/Close dates persist.'
+          : ''
+      };
     }
 
     if (payload.id) {

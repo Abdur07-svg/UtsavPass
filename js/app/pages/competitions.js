@@ -81,13 +81,18 @@ window.UtsavPages.competitions = (function () {
                 ${filtered.map(c => {
                   const enrolled = regs.filter(r => r.competitionId === c.id).length;
                   const catCount = cats.filter(ct => ct.competitionId === c.id).length;
+                  const minAgeVal = c.minAge ?? 5;
+                  const maxAgeVal = c.maxAge ?? 60;
+                  const hasWindow = Boolean(c.openDate || c.closeDate);
                   return `
                     <tr>
                       <td><div class="cell-primary">${escapeHtml(c.name)}</div><div class="cell-sub">${escapeHtml(c.code)} · ${catCount} categories</div></td>
-                      <td><div class="cell-primary">Age ${c.minAge}–${c.maxAge}</div><div class="cell-sub" style="text-transform:capitalize;">${escapeHtml(c.genderRule)}</div></td>
+                      <td><div class="cell-primary">Age ${minAgeVal}–${maxAgeVal}</div><div class="cell-sub" style="text-transform:capitalize;">${escapeHtml(c.genderRule)}</div></td>
                       <td class="tabular-nums">${c.isPaid ? `<span class="badge badge-accent">${formatCurrency(c.feeAmount)}</span>` : `<span class="badge badge-neutral">Free ₹0</span>`}</td>
                       <td class="tabular-nums">${enrolled} / ${c.capacity}</td>
-                      <td><div style="font-size:0.8125rem;">${formatDate(c.openDate)}</div><div class="cell-sub">to ${formatDate(c.closeDate)}</div></td>
+                      <td>${hasWindow
+                        ? `<div style="font-size:0.8125rem;">${c.openDate ? formatDate(c.openDate) : 'Open'}</div><div class="cell-sub">${c.closeDate ? `to ${formatDate(c.closeDate)}` : 'Ongoing'}</div>`
+                        : `<div style="font-size:0.8125rem;">Open</div><div class="cell-sub">No fixed end</div>`}</td>
                       <td>${statusBadge(c.status)}</td>
                       <td>
                         <div class="table-actions">
@@ -107,12 +112,14 @@ window.UtsavPages.competitions = (function () {
           <div class="mobile-cards-list">
             ${filtered.map(c => {
               const enrolled = regs.filter(r => r.competitionId === c.id).length;
+              const minAgeVal = c.minAge ?? 5;
+              const maxAgeVal = c.maxAge ?? 60;
               return `
                 <div class="mobile-item-card">
                   <div class="mobile-item-top">
                     <div>
                       <div class="cell-primary">${escapeHtml(c.name)}</div>
-                      <div class="cell-sub">${escapeHtml(c.code)} · Age ${c.minAge}–${c.maxAge} · ${escapeHtml(c.genderRule)}</div>
+                      <div class="cell-sub">${escapeHtml(c.code)} · Age ${minAgeVal}–${maxAgeVal} · ${escapeHtml(c.genderRule)}</div>
                     </div>
                     ${statusBadge(c.status)}
                   </div>
@@ -185,7 +192,8 @@ window.UtsavPages.competitions = (function () {
           <div class="detail-row"><span class="detail-key">Status</span><span class="detail-val">${statusBadge(comp.status)}</span></div>
           <div class="detail-row"><span class="detail-key">Fee</span><span class="detail-val">${comp.isPaid ? formatCurrency(comp.feeAmount) : 'Free (₹0)'}</span></div>
           <div class="detail-row"><span class="detail-key">Enrolled / Cap</span><span class="detail-val">${regs.length} / ${comp.capacity}</span></div>
-          <div class="detail-row"><span class="detail-key">Age / Gender</span><span class="detail-val">${comp.minAge}–${comp.maxAge} yrs · ${escapeHtml(comp.genderRule)}</span></div>
+          <div class="detail-row"><span class="detail-key">Age / Gender</span><span class="detail-val">${comp.minAge ?? 5}–${comp.maxAge ?? 60} yrs · ${escapeHtml(comp.genderRule)}</span></div>
+          <div class="detail-row"><span class="detail-key">Reg Window</span><span class="detail-val">${comp.openDate || comp.closeDate ? `${comp.openDate ? formatDate(comp.openDate) : 'Open'} – ${comp.closeDate ? formatDate(comp.closeDate) : 'Ongoing'}` : 'Open'}</span></div>
           <div class="detail-row"><span class="detail-key">Result Unit</span><span class="detail-val">${escapeHtml(comp.resultUnit)}</span></div>
           <div class="detail-row"><span class="detail-key">Schedule & Venue</span><span class="detail-val">${escapeHtml(comp.scheduleTime)} · ${escapeHtml(comp.venueSpot)}</span></div>
         </div>
@@ -345,7 +353,8 @@ window.UtsavPages.competitions = (function () {
       });
       if (!res.ok) { toast('Error', res.error || 'Could not save competition.', 'danger'); return; }
       closeModal();
-      toast('Saved', `${fd.get('name')} updated.`, 'success');
+      if (res.schemaWarning) toast('Dates/Age Not Saved Yet', res.schemaWarning, 'warning', 7000);
+      else toast('Saved', `${fd.get('name')} updated.`, 'success');
       if (onSaved) onSaved();
     });
   }
