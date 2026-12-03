@@ -258,28 +258,72 @@ window.UtsavPages.registrations = (function () {
           <div class="detail-row"><span class="detail-key">Timestamp</span><span class="detail-val">${formatDateTime(reg.registeredAt)}</span></div>
         </div>
       `,
-      footerHtml: `<button type="button" class="btn btn-secondary" style="width:100%;" onclick="window.UtsavUI.closeDrawer()">Close</button>`
+      footerHtml: `
+        <div style="display:flex; gap:8px; width:100%;">
+          <button type="button" class="btn btn-secondary" style="flex:1;" onclick="window.UtsavUI.closeDrawer()">Close</button>
+          <button type="button" class="btn btn-primary" id="drawer-repeat-reg" style="flex:1;">Repeat Player</button>
+        </div>
+      `
+    });
+    document.getElementById('drawer-repeat-reg')?.addEventListener('click', () => {
+      window.UtsavUI.closeDrawer();
+      openWizardModal(null, {
+        name: part?.name || '',
+        phone: part?.phone || '',
+        ageCategoryId: part?.ageCategoryId || '',
+        gender: part?.gender === 'female' ? 'female' : 'male',
+        village: part?.village || '',
+        competitionIds: reg.competitionId ? [reg.competitionId] : []
+      });
     });
   }
 
-  function openWizardModal(onDone) {
+  function openWizardModal(onDone, initialPrefill = null) {
     const fest = window.UtsavStore.getActiveFestival();
     const comps = window.UtsavStore.getCompetitions(fest.id).filter(c => c.status !== 'completed');
     const ops = window.UtsavStore.getOperators(fest.id).filter(o => o.tokenStatus === 'active');
     const ageCategories = window.UtsavStore.getAgeCategories(fest.id);
+    const allParts = window.UtsavStore.getParticipants(fest.id);
+    const allRegs = window.UtsavStore.getRegistrations(fest.id);
 
-    let step = 1;
+    const returningPlayers = [];
+    const seenRetKeys = new Set();
+    for (const pt of allParts) {
+      const resolvedAcId = pt.ageCategoryId || (ageCategories.find(a => a.label === pt.ageCategory)?.id || '');
+      const key = `${(pt.name || '').toLowerCase()}|${resolvedAcId}|${pt.gender || ''}`;
+      if (!pt.name || seenRetKeys.has(key)) continue;
+      seenRetKeys.add(key);
+      const ptCompIds = [...new Set(allRegs.filter(r => r.participantId === pt.id).map(r => r.competitionId).filter(Boolean))];
+      returningPlayers.push({
+        name: pt.name,
+        bibNumber: pt.bibNumber || '',
+        phone: pt.phone || '',
+        ageCategoryId: resolvedAcId,
+        gender: pt.gender === 'female' ? 'female' : 'male',
+        village: pt.village || '',
+        competitionIds: ptCompIds
+      });
+      if (returningPlayers.length >= 30) break;
+    }
+
+    let step = initialPrefill && initialPrefill.ageCategoryId ? 2 : 1;
     let compQuery = '';
     let ageCatQuery = '';
+    let quickSearch = '';
     let ageDropdownOpen = false;
     const draft = {
-      name: '',
-      phone: '',
-      ageCategoryId: '',
-      gender: 'male',
-      village: '',
+      name: initialPrefill?.name || '',
+      phone: initialPrefill?.phone || '',
+      ageCategoryId: initialPrefill?.ageCategoryId || '',
+      gender: initialPrefill?.gender === 'female' ? 'female' : 'male',
+      village: initialPrefill?.village || '',
       operatorId: '',
-      selectedIds: new Set(),
+      selectedIds: new Set(
+        (initialPrefill?.competitionIds || []).filter(cid => {
+          const c = comps.find(x => x.id === cid);
+          return c && c.isPaid && Number(c.feeAmount || 0) > 0;
+        })
+      ),
       overrideLimit: false,
       paymentMethod: 'cash',
       transactionRef: '',
@@ -312,7 +356,33 @@ window.UtsavPages.registrations = (function () {
 
       if (step === 1) {
         const filteredAgeCats = ageCategories.filter(ac => !ageCatQuery || ac.label.toLowerCase().includes(ageCatQuery.toLowerCase()));
+        const matchingQuick = returningPlayers
+          .map((it, idx) => ({ it, idx }))
+          .filter(({ it }) => {
+            if (!quickSearch.trim()) return true;
+            const q = quickSearch.trim().toLowerCase();
+            return (it.name || '').toLowerCase().includes(q) || (it.bibNumber || '').toLowerCase().includes(q);
+          })
+          .slice(0, 6);
+
         bodyEl.innerHTML = stepperHtml + `
+          ${returningPlayers.length > 0 ? `
+            <div style="margin-bottom:14px; padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:0.8125rem; font-weight:600;">Returning Player? 1-Tap Repeat</span>
+                <span style="font-size:0.75rem; color:var(--text-muted);">Click a player to skip typing</span>
+              </div>
+              <input type="text" id="wiz-quick-search" class="form-control" style="height:34px; font-size:0.8125rem;" placeholder="Quick search player by name or Bib #..." value="${escapeHtml(quickSearch)}">
+              ${matchingQuick.length ? `
+                <div class="chips-scroller">
+                  ${matchingQuick.map(({ it, idx }) => {
+                    const acLbl = ageCategories.find(a => a.id === it.ageCategoryId)?.label || '';
+                    return `<button type="button" class="filter-chip" data-wiz-quick-idx="${idx}">${escapeHtml(it.name)}${acLbl ? ` · ${escapeHtml(acLbl)}` : ''}</button>`;
+                  }).join('')}
+                </div>
+              ` : `<div style="font-size:0.75rem; color:var(--text-muted);">No returning player matches "${escapeHtml(quickSearch)}".</div>`}
+            </div>
+          ` : ''}
           <div class="form-grid">
             <div class="form-group span-full">
               <label class="form-label">Participant Full Name <span class="req">*</span></label>
@@ -366,6 +436,37 @@ window.UtsavPages.registrations = (function () {
           draft.village = bodyEl.querySelector('#wiz-village').value;
         };
 
+        bodyEl.querySelector('#wiz-quick-search')?.addEventListener('input', (e) => {
+          sync1();
+          quickSearch = e.target.value;
+          renderStep();
+          const qInp = bodyEl.querySelector('#wiz-quick-search');
+          if (qInp) { qInp.focus(); qInp.setSelectionRange(qInp.value.length, qInp.value.length); }
+        });
+
+        bodyEl.querySelectorAll('[data-wiz-quick-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const entry = returningPlayers[Number(btn.dataset.wizQuickIdx)];
+            if (!entry) return;
+            draft.name = entry.name;
+            draft.phone = entry.phone;
+            draft.ageCategoryId = entry.ageCategoryId;
+            draft.gender = entry.gender;
+            draft.village = entry.village;
+            draft.selectedIds = new Set(
+              (entry.competitionIds || []).filter(cid => {
+                const c = comps.find(x => x.id === cid);
+                return c && c.isPaid && Number(c.feeAmount || 0) > 0;
+              })
+            );
+            draft.transactionRef = '';
+            draft.receipt = null;
+            step = draft.ageCategoryId ? 2 : 1;
+            renderStep();
+            toast('Player Loaded', `${draft.name} loaded (Paid events repeat; max ${fest.maxCompetitionsPerParticipant} Free events).`, 'success');
+          });
+        });
+
         bodyEl.querySelector('#wiz-age-trigger').addEventListener('click', (e) => {
           e.stopPropagation();
           sync1();
@@ -414,16 +515,36 @@ window.UtsavPages.registrations = (function () {
         });
       } else if (step === 2) {
         const matchingComps = comps.filter(c => !compQuery || c.name.toLowerCase().includes(compQuery.toLowerCase()));
+        const freeSummary = window.UtsavStore.getParticipantFreeEventSummary({
+          festivalId: fest.id,
+          name: draft.name,
+          ageCategoryId: draft.ageCategoryId,
+          gender: draft.gender,
+          phone: draft.phone
+        });
+        const isCompPaid = (c) => Boolean(c && c.isPaid && Number(c.feeAmount || 0) > 0);
+        if (!draft.overrideLimit) {
+          for (const cid of [...draft.selectedIds]) {
+            const c = comps.find(x => x.id === cid);
+            if (c && !isCompPaid(c) && freeSummary.priorFreeCompIds.has(c.id)) {
+              draft.selectedIds.delete(cid);
+            }
+          }
+        }
+        const selectedFreeCount = [...draft.selectedIds].filter(cid => !isCompPaid(comps.find(x => x.id === cid))).length;
+        const selectedPaidCount = [...draft.selectedIds].filter(cid => isCompPaid(comps.find(x => x.id === cid))).length;
+        const totalFreeUsed = freeSummary.priorFreeCount + selectedFreeCount;
+
         bodyEl.innerHTML = stepperHtml + `
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
             <div class="input-icon-wrap" style="flex:1 1 180px;">
               ${icon('search')}
               <input type="text" id="wiz-comp-search" class="form-control" placeholder="Search competitions..." value="${escapeHtml(compQuery)}">
             </div>
-            <span class="badge badge-accent">${draft.selectedIds.size} / ${fest.maxCompetitionsPerParticipant}</span>
+            <span class="badge badge-accent">Free ${totalFreeUsed}/${fest.maxCompetitionsPerParticipant} · Paid ${selectedPaidCount}</span>
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
-            <span style="font-size:0.75rem; color:var(--text-secondary);">Filtered for <strong>${escapeHtml(selectedAgeCat?.label || '')}</strong> · ${draft.gender}</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.75rem; color:var(--text-secondary);"><strong>${escapeHtml(selectedAgeCat?.label || '')}</strong> · ${draft.gender} · Max ${fest.maxCompetitionsPerParticipant} Free (Paid unlimited/repeatable)</span>
             <label class="switch" style="font-size:0.75rem;">
               <input type="checkbox" id="wiz-override" ${draft.overrideLimit ? 'checked' : ''}>
               <span class="switch-track"></span>
@@ -433,17 +554,21 @@ window.UtsavPages.registrations = (function () {
           <div class="comp-select-grid" style="max-height:40vh; overflow-y:auto; padding:2px;">
             ${matchingComps.map(c => {
               const match = window.UtsavStore.resolveCompetitionCategoryMatch(c.id, selectedAgeCat, draft.gender, fest.id);
-              const eligible = match.eligible;
+              const paid = isCompPaid(c);
+              const alreadyFreeTaken = !draft.overrideLimit && !paid && freeSummary.priorFreeCompIds.has(c.id);
+              const eligible = match.eligible && !alreadyFreeTaken;
               const selected = draft.selectedIds.has(c.id);
               if (!eligible && selected) draft.selectedIds.delete(c.id);
               return `
-                <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-wiz-comp="${c.id}" data-eligible="${eligible}">
+                <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-wiz-comp="${c.id}" data-eligible="${eligible}" data-comp-paid="${paid}">
                   <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                     <strong style="font-size:0.875rem;">${escapeHtml(c.name)}</strong>
-                    <span class="badge ${c.isPaid ? 'badge-accent' : 'badge-neutral'}">${c.isPaid ? formatCurrency(c.feeAmount) : 'Free'}</span>
+                    <span class="badge ${paid ? 'badge-accent' : 'badge-neutral'}">${paid ? formatCurrency(c.feeAmount) : 'Free'}</span>
                   </div>
                   <div style="font-size:0.75rem; color:${eligible ? 'var(--success-text)' : 'var(--danger)'};">
-                    ${eligible ? `Division: ${escapeHtml(match.category.name)}` : escapeHtml(match.reason || 'Ineligible for selected age/gender')}
+                    ${alreadyFreeTaken
+                      ? 'Already registered (only Paid events repeat)'
+                      : (match.eligible ? `Division: ${escapeHtml(match.category.name)}${paid ? ' · Repeatable' : ''}` : escapeHtml(match.reason || 'Ineligible for selected age/gender'))}
                   </div>
                 </div>
               `;
@@ -461,15 +586,17 @@ window.UtsavPages.registrations = (function () {
           const inp = bodyEl.querySelector('#wiz-comp-search');
           if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
         });
-        bodyEl.querySelector('#wiz-override').addEventListener('change', (e) => { draft.overrideLimit = e.target.checked; });
+        bodyEl.querySelector('#wiz-override').addEventListener('change', (e) => { draft.overrideLimit = e.target.checked; renderStep(); });
         bodyEl.querySelectorAll('[data-wiz-comp]').forEach(card => {
           card.addEventListener('click', () => {
             if (card.dataset.eligible !== 'true') return;
             const cid = card.dataset.wizComp;
+            const isPaid = card.dataset.compPaid === 'true';
             if (draft.selectedIds.has(cid)) draft.selectedIds.delete(cid);
             else {
-              if (!draft.overrideLimit && draft.selectedIds.size >= fest.maxCompetitionsPerParticipant) {
-                toast('Limit Reached', `Max ${fest.maxCompetitionsPerParticipant} competitions without override.`, 'warning');
+              const curSelectedFree = [...draft.selectedIds].filter(id => !isCompPaid(comps.find(x => x.id === id))).length;
+              if (!draft.overrideLimit && !isPaid && (freeSummary.priorFreeCount + curSelectedFree) >= fest.maxCompetitionsPerParticipant) {
+                toast('Free Limit Reached', `Max ${fest.maxCompetitionsPerParticipant} Free competitions without override. Paid events can still be added!`, 'warning');
                 return;
               }
               draft.selectedIds.add(cid);
@@ -659,12 +786,35 @@ window.UtsavPages.registrations = (function () {
         `;
         footerEl.innerHTML = `
           <button type="button" class="btn btn-secondary" id="wiz-close">Done</button>
-          <button type="button" class="btn btn-primary" id="wiz-another">${icon('plus')} Add Another Participant</button>
+          <div style="display:flex; gap:8px; flex:1; justify-content:flex-end; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="wiz-repeat-same">Repeat Same Player</button>
+            <button type="button" class="btn btn-primary" id="wiz-another">${icon('plus')} New Player</button>
+          </div>
         `;
         footerEl.querySelector('#wiz-close').addEventListener('click', closeModal);
+        footerEl.querySelector('#wiz-repeat-same').addEventListener('click', () => {
+          const paidIds = [...draft.selectedIds].filter(cid => {
+            const c = comps.find(x => x.id === cid);
+            return c && c.isPaid && Number(c.feeAmount || 0) > 0;
+          });
+          draft.transactionRef = '';
+          draft.receipt = null;
+          if (paidIds.length > 0) {
+            draft.selectedIds = new Set(paidIds);
+            step = 3;
+            renderStep();
+            toast('Repeat Paid Event', `${draft.name} loaded with Paid event — confirm or click Back to change.`, 'success');
+          } else {
+            draft.selectedIds.clear();
+            step = 2;
+            renderStep();
+            toast('Select Next Event', `Free events cannot repeat — pick a Paid event or another unused Free event.`, 'warning');
+          }
+        });
         footerEl.querySelector('#wiz-another').addEventListener('click', () => {
           draft.name = ''; draft.phone = ''; draft.ageCategoryId = ''; draft.village = '';
           draft.selectedIds.clear(); draft.transactionRef = ''; draft.receipt = null;
+          quickSearch = '';
           step = 1;
           renderStep();
         });

@@ -11,8 +11,9 @@ window.UtsavOperatorDesk = (function () {
 
   let activeSession = null;
   let activeFest = null;
-  let deskStats = { totalRegistrations: 0, totalCollected: 0, recent: [] };
+  let deskStats = { totalRegistrations: 0, totalCollected: 0, recent: [], quickLookup: [] };
   let showRecentList = false;
+  let quickSearch = '';
   let rawToken = '';
   let step = 1;
   let compSearch = '';
@@ -250,13 +251,16 @@ window.UtsavOperatorDesk = (function () {
         </div>
         ${showRecentList && deskStats.recent.length > 0 ? `
           <div style="display:flex; flex-direction:column; gap:6px; padding-top:6px;">
-            ${deskStats.recent.map(it => `
-              <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; padding:6px 8px; border-radius:var(--radius-sm); background:var(--bg-surface); border:1px solid var(--border-subtle);">
-                <div>
+            ${deskStats.recent.map((it, idx) => `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:0.75rem; padding:6px 8px; border-radius:var(--radius-sm); background:var(--bg-surface); border:1px solid var(--border-subtle);">
+                <div style="min-width:0; flex:1;">
                   <strong>${escapeHtml(it.participantName)}</strong>
                   <span class="mono" style="color:var(--text-muted);"> · ${escapeHtml(it.bibNumber || it.regNumber)}</span>
                 </div>
-                ${statusBadge(it.paymentStatus)}
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                  ${statusBadge(it.paymentStatus)}
+                  <button type="button" class="btn btn-sm btn-secondary" data-desk-reenter="${idx}" style="min-height:24px; padding:2px 8px; font-size:0.7rem;">Repeat</button>
+                </div>
               </div>
             `).join('')}
           </div>
@@ -271,9 +275,59 @@ window.UtsavOperatorDesk = (function () {
       </div>
     `;
 
+    const applyReturningEntry = (entry, nextStep = 2) => {
+      if (!entry) return;
+      draft.name = entry.participantName || '';
+      draft.phone = entry.phone || '';
+      draft.ageCategoryId = entry.ageCategoryId || '';
+      draft.gender = entry.gender === 'female' ? 'female' : 'male';
+      draft.village = entry.village || '';
+      draft.selectedIds = new Set(
+        (entry.competitionIds || []).filter(cid => {
+          const c = comps.find(x => x.id === cid);
+          return c && c.isPaid && Number(c.feeAmount || 0) > 0;
+        })
+      );
+      draft.transactionRef = '';
+      draft.receipt = null;
+      showRecentList = false;
+      step = draft.ageCategoryId ? nextStep : 1;
+      render();
+      toast('Player Loaded', `${draft.name} ready (Paid events can repeat; max ${fest.maxCompetitionsPerParticipant} Free events).`, 'success');
+    };
+
     if (step === 1) {
       const filteredAgeCats = ageCategories.filter(ac => !ageCatQuery || ac.label.toLowerCase().includes(ageCatQuery.toLowerCase()));
+      const quickPool = deskStats.quickLookup || deskStats.recent || [];
+      const matchingQuick = quickPool
+        .map((it, idx) => ({ it, idx }))
+        .filter(({ it }) => {
+          if (!quickSearch.trim()) return true;
+          const q = quickSearch.trim().toLowerCase();
+          return (it.participantName || '').toLowerCase().includes(q) || (it.bibNumber || '').toLowerCase().includes(q);
+        })
+        .slice(0, 6);
+
       root.innerHTML = headerStrip + `
+        ${quickPool.length > 0 ? `
+          <div class="card" style="margin-bottom:12px;">
+            <div class="card-body" style="padding:12px 14px; display:flex; flex-direction:column; gap:8px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <span style="font-size:0.8125rem; font-weight:600;">Returning Player? 1-Tap Repeat</span>
+                <span style="font-size:0.75rem; color:var(--text-muted);">Skip typing for repeat entries</span>
+              </div>
+              <input type="text" id="desk-quick-search" class="form-control" style="height:36px; font-size:0.8125rem;" placeholder="Quick search previous player by name or Bib #..." value="${escapeHtml(quickSearch)}">
+              ${matchingQuick.length ? `
+                <div class="chips-scroller">
+                  ${matchingQuick.map(({ it, idx }) => {
+                    const acLbl = ageCategories.find(a => a.id === it.ageCategoryId)?.label || '';
+                    return `<button type="button" class="filter-chip" data-desk-quick-idx="${idx}">${escapeHtml(it.participantName)}${acLbl ? ` · ${escapeHtml(acLbl)}` : ''}</button>`;
+                  }).join('')}
+                </div>
+              ` : `<div style="font-size:0.75rem; color:var(--text-muted);">No earlier player on this desk matches "${escapeHtml(quickSearch)}".</div>`}
+            </div>
+          </div>
+        ` : ''}
         <div class="card">
           <div class="card-header">
             <div>
@@ -338,6 +392,22 @@ window.UtsavOperatorDesk = (function () {
         draft.village = root.querySelector('#desk-village').value;
       };
 
+      root.querySelector('#desk-quick-search')?.addEventListener('input', (e) => {
+        sync1();
+        quickSearch = e.target.value;
+        render();
+        const qInp = root.querySelector('#desk-quick-search');
+        if (qInp) { qInp.focus(); qInp.setSelectionRange(qInp.value.length, qInp.value.length); }
+      });
+
+      root.querySelectorAll('[data-desk-quick-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.deskQuickIdx);
+          const pool = deskStats.quickLookup || deskStats.recent || [];
+          applyReturningEntry(pool[idx], 2);
+        });
+      });
+
       root.querySelector('#desk-age-trigger').addEventListener('click', (e) => {
         e.stopPropagation();
         sync1();
@@ -381,6 +451,25 @@ window.UtsavOperatorDesk = (function () {
       });
     } else if (step === 2) {
       const filteredComps = comps.filter(c => !compSearch || c.name.toLowerCase().includes(compSearch.toLowerCase()));
+      const freeSummary = window.UtsavStore.getParticipantFreeEventSummary({
+        festivalId: fest.id,
+        name: draft.name,
+        ageCategoryId: draft.ageCategoryId,
+        gender: draft.gender,
+        phone: draft.phone,
+        deskQuickLookup: deskStats.quickLookup || []
+      });
+      const isCompPaid = (c) => Boolean(c && c.isPaid && Number(c.feeAmount || 0) > 0);
+      for (const cid of [...draft.selectedIds]) {
+        const c = comps.find(x => x.id === cid);
+        if (c && !isCompPaid(c) && freeSummary.priorFreeCompIds.has(c.id)) {
+          draft.selectedIds.delete(cid);
+        }
+      }
+      const selectedFreeCount = [...draft.selectedIds].filter(cid => !isCompPaid(comps.find(x => x.id === cid))).length;
+      const selectedPaidCount = [...draft.selectedIds].filter(cid => isCompPaid(comps.find(x => x.id === cid))).length;
+      const totalFreeUsed = freeSummary.priorFreeCount + selectedFreeCount;
+
       root.innerHTML = headerStrip + `
         <div class="card">
           <div class="card-header">
@@ -388,9 +477,12 @@ window.UtsavOperatorDesk = (function () {
               <h2 class="card-title">Step 2: Select Competitions</h2>
               <p class="card-subtitle">${escapeHtml(draft.name)} · ${escapeHtml(selectedAgeCat?.label || '')} · ${draft.gender}</p>
             </div>
-            <span class="badge badge-accent">${draft.selectedIds.size} / ${fest.maxCompetitionsPerParticipant}</span>
+            <span class="badge badge-accent">Free ${totalFreeUsed}/${fest.maxCompetitionsPerParticipant} · Paid ${selectedPaidCount}</span>
           </div>
           <div class="card-body">
+            <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:10px;">
+              Max <strong>${fest.maxCompetitionsPerParticipant} Free</strong> event(s) per player (no Free repeat). <strong>Paid events</strong> are unlimited &amp; repeatable!
+            </div>
             <div class="input-icon-wrap" style="margin-bottom:12px;">
               ${icon('search')}
               <input type="text" id="desk-comp-search" class="form-control" placeholder="Search competitions..." value="${escapeHtml(compSearch)}">
@@ -398,17 +490,21 @@ window.UtsavOperatorDesk = (function () {
             <div class="comp-select-grid">
               ${filteredComps.map(c => {
                 const match = window.UtsavStore.resolveCompetitionCategoryMatch(c.id, selectedAgeCat, draft.gender, fest.id);
-                const eligible = match.eligible;
+                const paid = isCompPaid(c);
+                const alreadyFreeTaken = !paid && freeSummary.priorFreeCompIds.has(c.id);
+                const eligible = match.eligible && !alreadyFreeTaken;
                 const selected = draft.selectedIds.has(c.id);
                 if (!eligible && selected) draft.selectedIds.delete(c.id);
                 return `
-                  <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-desk-comp="${c.id}" data-eligible="${eligible}">
+                  <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-desk-comp="${c.id}" data-eligible="${eligible}" data-comp-paid="${paid}">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                       <strong style="font-size:0.875rem;">${escapeHtml(c.name)}</strong>
-                      <span class="badge ${c.isPaid ? 'badge-accent' : 'badge-neutral'}">${c.isPaid ? formatCurrency(c.feeAmount) : 'Free'}</span>
+                      <span class="badge ${paid ? 'badge-accent' : 'badge-neutral'}">${paid ? formatCurrency(c.feeAmount) : 'Free'}</span>
                     </div>
                     <div style="font-size:0.75rem; color:${eligible ? 'var(--success-text)' : 'var(--danger)'};">
-                      ${eligible ? `Category: ${escapeHtml(match.category.name)}` : escapeHtml(match.reason || 'Not eligible for selected age/gender')}
+                      ${alreadyFreeTaken
+                        ? 'Already registered (only Paid events repeat)'
+                        : (match.eligible ? `Category: ${escapeHtml(match.category.name)}${paid ? ' · Repeatable' : ''}` : escapeHtml(match.reason || 'Not eligible for selected age/gender'))}
                     </div>
                   </div>
                 `;
@@ -436,10 +532,12 @@ window.UtsavOperatorDesk = (function () {
         card.addEventListener('click', () => {
           if (card.dataset.eligible !== 'true') return;
           const cid = card.dataset.deskComp;
+          const isPaid = card.dataset.compPaid === 'true';
           if (draft.selectedIds.has(cid)) draft.selectedIds.delete(cid);
           else {
-            if (draft.selectedIds.size >= fest.maxCompetitionsPerParticipant) {
-              toast('Limit Reached', `Maximum ${fest.maxCompetitionsPerParticipant} competitions allowed.`, 'warning');
+            const curSelectedFree = [...draft.selectedIds].filter(id => !isCompPaid(comps.find(x => x.id === id))).length;
+            if (!isPaid && (freeSummary.priorFreeCount + curSelectedFree) >= fest.maxCompetitionsPerParticipant) {
+              toast('Free Limit Reached', `Maximum ${fest.maxCompetitionsPerParticipant} Free competitions allowed. Paid events can still be added!`, 'warning');
               return;
             }
             draft.selectedIds.add(cid);
@@ -663,20 +761,48 @@ window.UtsavOperatorDesk = (function () {
       `;
 
       stickyBar.innerHTML = `
-        <div class="desk-sticky-bar-inner">
-          <button type="button" class="btn btn-secondary btn-lg" id="desk-print-btn">${icon('printer')} Print</button>
-          <button type="button" class="btn btn-primary btn-lg" id="desk-add-another" style="flex:1; max-width:260px;">${icon('plus')} Add Another Participant</button>
+        <div class="desk-sticky-bar-inner" style="flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-secondary" id="desk-print-btn">${icon('printer')} Print</button>
+          <button type="button" class="btn btn-secondary" id="desk-repeat-same" style="flex:1;">Repeat Same Player</button>
+          <button type="button" class="btn btn-primary" id="desk-add-another" style="flex:1;">${icon('plus')} New Player</button>
         </div>
       `;
 
       stickyBar.querySelector('#desk-print-btn').addEventListener('click', () => window.print());
+      stickyBar.querySelector('#desk-repeat-same').addEventListener('click', () => {
+        const paidIds = [...draft.selectedIds].filter(cid => {
+          const c = comps.find(x => x.id === cid);
+          return c && c.isPaid && Number(c.feeAmount || 0) > 0;
+        });
+        draft.transactionRef = '';
+        draft.receipt = null;
+        if (paidIds.length > 0) {
+          draft.selectedIds = new Set(paidIds);
+          step = 3;
+          render();
+          toast('Repeat Paid Event', `${draft.name} loaded with Paid event — confirm or tap Back to change.`, 'success');
+        } else {
+          draft.selectedIds.clear();
+          step = 2;
+          render();
+          toast('Select Next Event', `Free events cannot repeat — pick a Paid event or another unused Free event.`, 'warning');
+        }
+      });
       stickyBar.querySelector('#desk-add-another').addEventListener('click', () => {
         draft.name = ''; draft.phone = ''; draft.ageCategoryId = ''; draft.village = '';
         draft.selectedIds.clear(); draft.transactionRef = ''; draft.receipt = null;
+        quickSearch = '';
         step = 1;
         render();
       });
     }
+
+    root.querySelectorAll('[data-desk-reenter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.deskReenter);
+        applyReturningEntry((deskStats.recent || [])[idx], 2);
+      });
+    });
 
     const toggleRecentBtn = root.querySelector('#desk-toggle-recent');
     if (toggleRecentBtn) {

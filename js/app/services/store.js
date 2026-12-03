@@ -593,7 +593,7 @@ window.UtsavStore = (function () {
 
   async function loadOwnDeskStats(festivalId, operatorId) {
     if (!festivalId || !operatorId) {
-      return { totalRegistrations: 0, totalCollected: 0, recent: [] };
+      return { totalRegistrations: 0, totalCollected: 0, recent: [], quickLookup: [] };
     }
 
     if (isDemoMode()) {
@@ -604,47 +604,70 @@ window.UtsavStore = (function () {
       const totalCollected = s.payments
         .filter(p => p.festivalId === festivalId && myRegIds.has(p.registrationId) && p.status === 'paid')
         .reduce((acc, p) => acc + Number(p.amount || 0), 0);
-      const recent = [];
-      const seenParts = new Set();
+      const quickLookup = [];
+      const seenKeys = new Set();
       for (const r of myRegs) {
-        if (seenParts.has(r.participantId)) continue;
-        seenParts.add(r.participantId);
         const pt = s.participants.find(p => p.id === r.participantId);
-        recent.push({
+        const dedupKey = `${(pt?.name || '').toLowerCase()}|${pt?.ageCategoryId || ''}|${pt?.gender || ''}`;
+        if (seenKeys.has(dedupKey)) continue;
+        seenKeys.add(dedupKey);
+        const partRegs = myRegs.filter(x => x.participantId === r.participantId);
+        quickLookup.push({
           regNumber: r.regNumber,
           participantName: pt?.name || 'Participant',
           bibNumber: pt?.bibNumber || '',
-          totalPaid: myRegs.filter(x => x.participantId === r.participantId && x.paymentStatus === 'paid').reduce((a, x) => a + Number(x.feeSnapshot || 0), 0),
+          ageCategoryId: pt?.ageCategoryId || '',
+          gender: pt?.gender || 'male',
+          phone: pt?.phone || '',
+          village: pt?.village || '',
+          competitionIds: [...new Set(partRegs.map(x => x.competitionId).filter(Boolean))],
+          totalPaid: partRegs.filter(x => x.paymentStatus === 'paid').reduce((a, x) => a + Number(x.feeSnapshot || 0), 0),
           paymentStatus: r.paymentStatus,
           createdAt: r.createdAt
         });
-        if (recent.length >= 5) break;
+        if (quickLookup.length >= 30) break;
       }
-      return { totalRegistrations: uniqueParts.size, totalCollected, recent };
+      return { totalRegistrations: uniqueParts.size, totalCollected, recent: quickLookup.slice(0, 5), quickLookup };
     }
 
     const sb = window.UtsavSupabase;
     const res = await sb.select(
       'registrations',
-      `select=id,receipt_number,total_fee_expected,total_fee_paid,is_payment_complete,created_at,participants(name_en,participant_id)&festival_id=eq.${encodeURIComponent(festivalId)}&operator_id=eq.${encodeURIComponent(operatorId)}&order=created_at.desc`,
+      `select=id,receipt_number,total_fee_expected,total_fee_paid,is_payment_complete,created_at,participants(name_en,participant_id,age_category_id,gender,contact_phone,village_en),registration_competitions(competition_id)&festival_id=eq.${encodeURIComponent(festivalId)}&operator_id=eq.${encodeURIComponent(operatorId)}&order=created_at.desc`,
       { scope: 'operator' }
     );
     if (!res.ok || !Array.isArray(res.data)) {
-      return { totalRegistrations: 0, totalCollected: 0, recent: [] };
+      return { totalRegistrations: 0, totalCollected: 0, recent: [], quickLookup: [] };
     }
     const rows = res.data;
     const totalCollected = rows.reduce((sum, r) => sum + Number(r.total_fee_paid || 0), 0);
-    const recent = rows.slice(0, 5).map(r => ({
-      regNumber: r.receipt_number,
-      participantName: r.participants?.name_en || 'Participant',
-      bibNumber: r.participants?.participant_id || '',
-      totalPaid: Number(r.total_fee_paid || 0),
-      paymentStatus: Number(r.total_fee_expected || 0) === 0
-        ? 'not_required'
-        : (r.is_payment_complete ? 'paid' : 'pending'),
-      createdAt: r.created_at
-    }));
-    return { totalRegistrations: rows.length, totalCollected, recent };
+    const quickLookup = [];
+    const seenKeys = new Set();
+    for (const r of rows) {
+      const pName = r.participants?.name_en || 'Participant';
+      const acId = r.participants?.age_category_id || '';
+      const gen = r.participants?.gender || 'male';
+      const dedupKey = `${pName.toLowerCase()}|${acId}|${gen}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      quickLookup.push({
+        regNumber: r.receipt_number,
+        participantName: pName,
+        bibNumber: r.participants?.participant_id || '',
+        ageCategoryId: acId,
+        gender: gen,
+        phone: r.participants?.contact_phone || '',
+        village: r.participants?.village_en || '',
+        competitionIds: (r.registration_competitions || []).map(rc => rc.competition_id).filter(Boolean),
+        totalPaid: Number(r.total_fee_paid || 0),
+        paymentStatus: Number(r.total_fee_expected || 0) === 0
+          ? 'not_required'
+          : (r.is_payment_complete ? 'paid' : 'pending'),
+        createdAt: r.created_at
+      });
+      if (quickLookup.length >= 30) break;
+    }
+    return { totalRegistrations: rows.length, totalCollected, recent: quickLookup.slice(0, 5), quickLookup };
   }
 
   // ---- Public Live Results Token-Bound Loader (Zero PII) ----
@@ -1138,6 +1161,50 @@ window.UtsavStore = (function () {
     return resolveCompetitionCategoryMatch(competitionId, ageOrCategoryObj, gender, festId).category;
   }
 
+  function getParticipantFreeEventSummary({ festivalId, name, ageCategoryId, gender, phone = '', deskQuickLookup = [] }) {
+    const festId = festivalId || activeFestId();
+    const s = getState();
+    const comps = getCompetitions(festId);
+    const isFreeComp = (compId) => {
+      const c = comps.find(x => x.id === compId);
+      return !c || !c.isPaid || Number(c.feeAmount || 0) <= 0;
+    };
+    const normName = String(name || '').trim().toLowerCase();
+    const normPhone = String(phone || '').replace(/\D/g, '');
+    const priorFreeCompIds = new Set();
+
+    if (!normName || !ageCategoryId) {
+      return { priorFreeCompIds, priorFreeCount: 0 };
+    }
+
+    const matchesIdentity = (pName, pAcId, pGender, pPhone) => {
+      if (String(pName || '').trim().toLowerCase() !== normName) return false;
+      if (pAcId && pAcId !== ageCategoryId) return false;
+      if (pGender && pGender !== gender) return false;
+      const otherPhone = String(pPhone || '').replace(/\D/g, '');
+      if (normPhone && otherPhone && normPhone !== otherPhone) return false;
+      return true;
+    };
+
+    const ageCats = getAgeCategories(festId);
+    for (const pt of s.participants.filter(p => p.festivalId === festId)) {
+      const ptAcId = pt.ageCategoryId || (ageCats.find(a => a.label === pt.ageCategory)?.id || '');
+      if (!matchesIdentity(pt.name, ptAcId, pt.gender, pt.phone)) continue;
+      for (const r of s.registrations.filter(x => x.festivalId === festId && x.participantId === pt.id)) {
+        if (isFreeComp(r.competitionId)) priorFreeCompIds.add(r.competitionId);
+      }
+    }
+
+    for (const q of (deskQuickLookup || [])) {
+      if (!matchesIdentity(q.participantName, q.ageCategoryId, q.gender, q.phone)) continue;
+      for (const cid of (q.competitionIds || [])) {
+        if (isFreeComp(cid)) priorFreeCompIds.add(cid);
+      }
+    }
+
+    return { priorFreeCompIds, priorFreeCount: priorFreeCompIds.size };
+  }
+
   // ---- Participant & Registration Creation ----
   async function createRegistrationBatch({
     festivalId,
@@ -1178,18 +1245,30 @@ window.UtsavStore = (function () {
       return { ok: false, error: 'Select at least one competition.' };
     }
 
-    if (!overrideLimit && selectedCompetitionIds.length > fest.maxCompetitionsPerParticipant) {
-      return {
-        ok: false,
-        error: `Maximum ${fest.maxCompetitionsPerParticipant} competitions allowed per participant.`
-      };
-    }
+    const freeSummary = getParticipantFreeEventSummary({
+      festivalId: fest.id,
+      name: participantData.name,
+      ageCategoryId: ageCatObj.id,
+      gender: participantData.gender,
+      phone: phoneCheck.normalized || ''
+    });
 
-    // Check category eligibility & ambiguity client-side too before RPC
+    // Check category eligibility, ambiguity, & Free-event rules (Max 3 Free, Unlimited/Repeatable Paid)
     const matchedEntries = [];
+    let selectedFreeCount = 0;
     for (const compId of selectedCompetitionIds) {
       const comp = getCompetitions(fest.id).find(c => c.id === compId);
       if (!comp) return { ok: false, error: 'Selected competition not found.' };
+      const isPaidComp = Boolean(comp.isPaid) && Number(comp.feeAmount || 0) > 0;
+      if (!isPaidComp) {
+        selectedFreeCount++;
+        if (!overrideLimit && freeSummary.priorFreeCompIds.has(comp.id)) {
+          return {
+            ok: false,
+            error: `Free event "${comp.name}" cannot be repeated. Only Paid events allow repeat entry.`
+          };
+        }
+      }
       const match = resolveCompetitionCategoryMatch(compId, ageCatObj, participantData.gender, fest.id);
       if (!match.eligible || !match.category) {
         return {
@@ -1200,6 +1279,13 @@ window.UtsavStore = (function () {
         };
       }
       matchedEntries.push({ comp, cat: match.category });
+    }
+
+    if (!overrideLimit && (freeSummary.priorFreeCount + selectedFreeCount) > fest.maxCompetitionsPerParticipant) {
+      return {
+        ok: false,
+        error: `Free event limit reached: maximum ${fest.maxCompetitionsPerParticipant} Free competitions allowed (Paid events can still be added).`
+      };
     }
 
     const totalFee = matchedEntries.reduce((acc, m) => acc + Number(m.comp.feeAmount || 0), 0);
@@ -1947,6 +2033,7 @@ window.UtsavStore = (function () {
     getAgeCategories,
     resolveCompetitionCategoryMatch,
     matchCategoryForParticipant,
+    getParticipantFreeEventSummary,
     createRegistrationBatch,
     deleteParticipant,
     saveOperator,
