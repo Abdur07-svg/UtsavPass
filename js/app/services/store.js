@@ -873,10 +873,27 @@ window.UtsavStore = (function () {
     const isPaid = Boolean(payload.isPaid);
     const feeAmount = isPaid ? Math.max(1, Number(payload.feeAmount || 0)) : 0;
 
+    const existingCodes = new Set(
+      getCompetitions(festId)
+        .filter(c => !payload.id || c.id !== payload.id)
+        .map(c => String(c.code || '').toUpperCase())
+    );
+    let finalCode = String(payload.code || '').trim().toUpperCase();
+    if (!finalCode) {
+      const slug = String(payload.name || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 12);
+      let candidate = slug ? `COMP-${slug}` : `COMP-${String(existingCodes.size + 1).padStart(2, '0')}`;
+      let suffix = 2;
+      while (existingCodes.has(candidate)) {
+        candidate = `${slug ? `COMP-${slug.slice(0, 9)}` : 'COMP'}-${String(suffix).padStart(2, '0')}`;
+        suffix++;
+      }
+      finalCode = candidate;
+    }
+
     if (!isDemoMode()) {
       const dbRow = {
         festival_id: festId,
-        code: payload.code,
+        code: finalCode,
         name: payload.name,
         name_bn: payload.name,
         category_group: payload.group || 'General',
@@ -901,7 +918,7 @@ window.UtsavStore = (function () {
     if (payload.id) {
       const idx = s.competitions.findIndex(c => c.id === payload.id);
       if (idx !== -1) {
-        s.competitions[idx] = { ...s.competitions[idx], ...payload, isPaid, feeAmount };
+        s.competitions[idx] = { ...s.competitions[idx], ...payload, code: finalCode, isPaid, feeAmount };
         save();
         return { ok: true, competition: s.competitions[idx] };
       }
@@ -909,7 +926,7 @@ window.UtsavStore = (function () {
     const created = {
       id: window.UtsavHelpers.generateId('comp'),
       festivalId: festId,
-      code: payload.code || 'COMP-' + Math.floor(100 + Math.random() * 900),
+      code: finalCode,
       name: payload.name,
       group: payload.group || 'Track & Field',
       status: payload.status || 'active',

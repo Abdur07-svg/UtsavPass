@@ -207,8 +207,24 @@ window.UtsavPages.competitions = (function () {
     });
   }
 
+  function suggestCompetitionCode(name, existingComps = []) {
+    const used = new Set(existingComps.map(c => String(c.code || '').toUpperCase()));
+    const clean = String(name || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 12);
+    let candidate = clean ? `COMP-${clean}` : `COMP-${String(used.size + 1).padStart(2, '0')}`;
+    let n = 2;
+    while (used.has(candidate)) {
+      candidate = `${clean ? `COMP-${clean.slice(0, 9)}` : 'COMP'}-${String(n).padStart(2, '0')}`;
+      n++;
+    }
+    return candidate;
+  }
+
   function openCompFormModal(comp, onSaved) {
     const isEdit = Boolean(comp);
+    const fest = window.UtsavStore.getActiveFestival();
+    const existingComps = fest ? window.UtsavStore.getCompetitions(fest.id) : [];
+    const initialAutoCode = isEdit ? (comp.code || '') : suggestCompetitionCode('', existingComps);
+
     const modal = openModal({
       title: isEdit ? `Edit: ${comp.name}` : 'Create Competition',
       size: 'modal-lg',
@@ -216,11 +232,11 @@ window.UtsavPages.competitions = (function () {
         <form id="comp-form" class="form-grid">
           <div class="form-group">
             <label class="form-label">Name <span class="req">*</span></label>
-            <input type="text" name="name" class="form-control" required value="${escapeHtml(comp?.name || '')}" placeholder="e.g. 400 Meter Relay">
+            <input type="text" name="name" id="comp-name" class="form-control" required value="${escapeHtml(comp?.name || '')}" placeholder="e.g. 400 Meter Relay">
           </div>
           <div class="form-group">
-            <label class="form-label">Code <span class="req">*</span></label>
-            <input type="text" name="code" class="form-control mono" required value="${escapeHtml(comp?.code || '')}" placeholder="COMP-400M">
+            <label class="form-label">Code <span style="font-weight:400; color:var(--text-muted);">(Auto)</span></label>
+            <input type="text" name="code" id="comp-code" class="form-control mono" value="${escapeHtml(initialAutoCode)}" placeholder="Auto-generated">
           </div>
           <div class="form-group">
             <label class="form-label">Fee Type</label>
@@ -283,6 +299,20 @@ window.UtsavPages.competitions = (function () {
         <button type="submit" form="comp-form" class="btn btn-primary">${isEdit ? 'Save' : 'Create'}</button>
       `
     });
+    const nameInp = modal.querySelector('#comp-name');
+    const codeInp = modal.querySelector('#comp-code');
+    let codeManuallyEdited = isEdit;
+    if (!isEdit && nameInp && codeInp) {
+      codeInp.addEventListener('input', () => {
+        codeManuallyEdited = codeInp.value.trim() !== '';
+      });
+      nameInp.addEventListener('input', () => {
+        if (!codeManuallyEdited) {
+          codeInp.value = suggestCompetitionCode(nameInp.value, existingComps);
+        }
+      });
+    }
+
     const isPaidSel = modal.querySelector('#comp-is-paid');
     const feeInp = modal.querySelector('#comp-fee-amount');
     isPaidSel.addEventListener('change', () => {
