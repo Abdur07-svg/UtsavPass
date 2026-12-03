@@ -512,8 +512,83 @@ window.UtsavStore = (function () {
       };
     });
 
+    state.notifications = buildNotificationsFromState(festivalId);
+
     save();
     return { ok: true };
+  }
+
+  function buildNotificationsFromState(festivalId) {
+    const festId = festivalId || activeFestId();
+    let lastSeenTs = 0;
+    try {
+      lastSeenTs = Number(localStorage.getItem(`utsavpass_notif_seen_${festId}`) || 0);
+    } catch (_) {}
+
+    const regs = state.registrations.filter(r => r.festivalId === festId);
+    const byReceipt = new Map();
+    for (const r of regs) {
+      const key = r.regNumber || r.registrationHeaderId || r.id;
+      if (!byReceipt.has(key)) {
+        byReceipt.set(key, {
+          regNumber: r.regNumber,
+          participantId: r.participantId,
+          operatorId: r.operatorId,
+          registeredAt: r.registeredAt,
+          paymentStatus: r.paymentStatus,
+          totalFee: 0,
+          eventCount: 0
+        });
+      }
+      const grp = byReceipt.get(key);
+      grp.eventCount++;
+      if (r.paymentStatus === 'paid') grp.totalFee += Number(r.feeSnapshot || 0);
+      if (r.paymentStatus === 'paid' && grp.paymentStatus !== 'paid') grp.paymentStatus = 'paid';
+      else if (r.paymentStatus === 'pending' && grp.paymentStatus === 'not_required') grp.paymentStatus = 'pending';
+    }
+
+    const sorted = [...byReceipt.values()].sort(
+      (a, b) => (new Date(b.registeredAt).getTime() || 0) - (new Date(a.registeredAt).getTime() || 0)
+    );
+
+    return sorted.slice(0, 15).map(it => {
+      const part = state.participants.find(p => p.id === it.participantId);
+      const op = it.operatorId ? state.operators.find(o => o.id === it.operatorId) : null;
+      const partName = part?.name || 'Participant';
+      const actorLabel = op ? `${op.name} (${op.deskCode})` : 'Main Controller';
+      const createdMs = new Date(it.registeredAt).getTime() || 0;
+      const isUnread = lastSeenTs > 0 ? createdMs > lastSeenTs : true;
+      return {
+        id: `notif_${it.regNumber}`,
+        regNumber: it.regNumber,
+        title: it.totalFee > 0
+          ? `Fee Collected (${window.UtsavHelpers.formatCurrency(it.totalFee)})`
+          : (op ? `Operator Entry: ${partName}` : `New Registration: ${partName}`),
+        desc: `${partName} · ${it.eventCount} event(s) via ${actorLabel} (${it.regNumber})`,
+        time: window.UtsavHelpers.formatDateTime(it.registeredAt),
+        unread: isUnread,
+        target: it.paymentStatus === 'paid' || it.paymentStatus === 'pending' ? 'payments' : 'registrations',
+        isOperatorEntry: Boolean(op)
+      };
+    });
+  }
+
+  async function syncNotificationsFromSupabase(festivalId = activeFestId()) {
+    if (isDemoMode() || !festivalId) return { ok: true, newItems: [] };
+    const sb = window.UtsavSupabase;
+    const prevKnown = new Set(state.registrations.filter(r => r.festivalId === festivalId).map(r => r.regNumber));
+    const res = await sb.select(
+      'registrations',
+      `select=receipt_number,operator_id&festival_id=eq.${encodeURIComponent(festivalId)}&order=created_at.desc&limit=15`,
+      { scope: 'controller' }
+    );
+    if (!res.ok || !Array.isArray(res.data)) return { ok: false, newItems: [] };
+    const hasNew = res.data.some(r => r.receipt_number && !prevKnown.has(r.receipt_number));
+    if (!hasNew) return { ok: true, newItems: [] };
+    const prevNotifIds = new Set((state.notifications || []).map(n => n.id));
+    await loadFestivalDataFromSupabase(festivalId);
+    const newItems = (state.notifications || []).filter(n => !prevNotifIds.has(n.id));
+    return { ok: true, newItems };
   }
 
   // ---- Strict Operator Desk Session Validation ----
@@ -2018,6 +2093,10 @@ window.UtsavStore = (function () {
 
   function markNotificationsRead() {
     const s = getState();
+    const festId = activeFestId();
+    try {
+      if (festId) localStorage.setItem(`utsavpass_notif_seen_${festId}`, String(Date.now()));
+    } catch (_) {}
     s.notifications.forEach(n => { n.unread = false; });
     save();
   }
@@ -2029,6 +2108,8 @@ window.UtsavStore = (function () {
     disableExplicitDemoMode,
     initControllerSession,
     loadFestivalDataFromSupabase,
+    syncNotificationsFromSupabase,
+    buildNotificationsFromState,
     validateOperatorToken,
     loadOwnDeskStats,
     resolvePublicLivePortal,

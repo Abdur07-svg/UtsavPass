@@ -35,6 +35,39 @@ window.UtsavMain = (function () {
   let currentRoute = 'dashboard';
   let shellEventsBound = false;
   let controllerAuthorized = false;
+  let notifPollTimer = null;
+
+  function stopNotifPolling() {
+    if (notifPollTimer) {
+      clearInterval(notifPollTimer);
+      notifPollTimer = null;
+    }
+  }
+
+  function startNotifPolling() {
+    stopNotifPolling();
+    if (window.UtsavStore.isDemoMode() || typeof window === 'undefined' || typeof document === 'undefined') return;
+    notifPollTimer = setInterval(async () => {
+      if (!controllerAuthorized || document.visibilityState === 'hidden') return;
+      const syncRes = await window.UtsavStore.syncNotificationsFromSupabase();
+      if (!syncRes || !syncRes.ok || !syncRes.newItems || syncRes.newItems.length === 0) return;
+      refreshShellHeader();
+      const first = syncRes.newItems[0];
+      toast(
+        syncRes.newItems.length > 1 ? `${syncRes.newItems.length} New Registrations` : first.title,
+        first.desc,
+        'info',
+        5000
+      );
+      const modalOpen = Boolean(document.querySelector('.modal-backdrop.open') || document.querySelector('.drawer.open'));
+      if (!modalOpen && ['dashboard', 'registrations', 'participants', 'payments'].includes(currentRoute)) {
+        const pageContent = document.getElementById('page-content');
+        if (pageContent && window.UtsavPages[currentRoute]) {
+          window.UtsavPages[currentRoute].render(pageContent);
+        }
+      }
+    }, 15000);
+  }
 
   async function init() {
     window.UtsavStore.setTheme(window.UtsavStore.getTheme());
@@ -77,6 +110,7 @@ window.UtsavMain = (function () {
 
     const hash = window.location.hash.replace('#', '').trim();
     navigate(ROUTES[hash] ? hash : 'dashboard', false);
+    startNotifPolling();
   }
 
   function renderDemoBannerIfNeeded() {
@@ -279,7 +313,7 @@ window.UtsavMain = (function () {
     const listEl = document.getElementById('notif-dropdown-list');
     if (!listEl) return;
     const notifs = window.UtsavStore.getState().notifications || [];
-    listEl.innerHTML = notifs.length ? notifs.slice(0, 5).map(n => `
+    listEl.innerHTML = notifs.length ? notifs.slice(0, 8).map(n => `
       <button type="button" class="dropdown-item" data-notif-target="${n.target}" style="flex-direction:column; align-items:flex-start; gap:2px; padding:10px;">
         <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
           <span style="font-weight:600; font-size:0.8125rem;">${escapeHtml(n.title)}</span>
@@ -440,6 +474,7 @@ window.UtsavMain = (function () {
 
     document.getElementById('profile-sign-out')?.addEventListener('click', async () => {
       profileDd?.classList.remove('open');
+      stopNotifPolling();
       if (window.UtsavStore.isDemoMode()) {
         window.UtsavStore.disableExplicitDemoMode();
       } else {
