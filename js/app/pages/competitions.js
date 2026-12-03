@@ -1,6 +1,3 @@
-/**
- * Screen B: Competition Management (Desktop Table + Mobile Compact Cards)
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.competitions = (function () {
@@ -63,7 +60,6 @@ window.UtsavPages.competitions = (function () {
           desc: 'Adjust filters or create a new competition.',
           actionHtml: `<button type="button" class="btn btn-primary btn-sm" id="btn-empty-create-comp">${icon('plus')} Add Competition</button>`
         }) : `
-          <!-- Desktop Table -->
           <div class="table-wrap desktop-table-only">
             <table class="data-table">
               <thead>
@@ -108,7 +104,6 @@ window.UtsavPages.competitions = (function () {
             </table>
           </div>
 
-          <!-- Mobile Compact Cards -->
           <div class="mobile-cards-list">
             ${filtered.map(c => {
               const enrolled = regs.filter(r => r.competitionId === c.id).length;

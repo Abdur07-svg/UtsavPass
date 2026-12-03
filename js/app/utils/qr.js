@@ -1,10 +1,5 @@
-/**
- * UtsavPass Pure Vanilla JS QR Matrix Generator & PNG Downloader
- * Generates crisp, scannable QR Codes (Byte mode, ECC Level M, Versions 1-9, up to 180 bytes)
- * with zero external dependencies. Also supports branded PNG card download.
- */
 window.UtsavQR = (function () {
-  // GF(256) log/exp tables for Reed-Solomon ECC (primitive poly 0x11D)
+
   const EXP = new Uint8Array(512);
   const LOG = new Uint8Array(256);
   (function initGF() {
@@ -52,18 +47,17 @@ window.UtsavQR = (function () {
     return res.slice(data.length);
   }
 
-  // Version specs for ECC Level M: [version, size, totalDataBytes, ecBytesPerBlock, alignPos]
   const VERSIONS_M = [
     null,
     [1, 21, 16, 10, []],
     [2, 25, 28, 16, [6, 18]],
     [3, 29, 44, 26, [6, 22]],
-    [4, 33, 64, 18, [6, 26]],     // 2 blocks of 32 data + 18 ec
-    [5, 37, 86, 24, [6, 30]],     // 2 blocks of 43 data + 24 ec
-    [6, 41, 108, 16, [6, 34]],    // 4 blocks of 27 data + 16 ec
-    [7, 45, 124, 18, [6, 22, 38]],// 4 blocks of 31 data + 18 ec
-    [8, 49, 154, 22, [6, 24, 42]],// 2x(38+22) + 2x(39+22)
-    [9, 53, 182, 22, [6, 26, 46]] // 3x(36+22) + 2x(37+22)
+    [4, 33, 64, 18, [6, 26]],
+    [5, 37, 86, 24, [6, 30]],
+    [6, 41, 108, 16, [6, 34]],
+    [7, 45, 124, 18, [6, 22, 38]],
+    [8, 49, 154, 22, [6, 24, 42]],
+    [9, 53, 182, 22, [6, 26, 46]]
   ];
 
   const BLOCKS_M = [
@@ -95,7 +89,6 @@ window.UtsavQR = (function () {
       for (let i = len - 1; i >= 0; i--) bitBuf.push((val >> i) & 1);
     };
 
-    // Byte mode indicator 0100
     pushBits(0b0100, 4);
     pushBits(bytes.length, 8);
     for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
@@ -117,7 +110,6 @@ window.UtsavQR = (function () {
       dataCodewords[i] = b;
     }
 
-    // Split into blocks & compute ECC
     const blockSpecs = BLOCKS_M[ver];
     const dataBlocks = [];
     const ecBlocks = [];
@@ -131,7 +123,6 @@ window.UtsavQR = (function () {
       }
     }
 
-    // Interleave data + ECC
     const finalBytes = [];
     const maxDataLen = Math.max(...dataBlocks.map(b => b.length));
     for (let i = 0; i < maxDataLen; i++) {
@@ -142,7 +133,6 @@ window.UtsavQR = (function () {
       for (const blk of ecBlocks) if (i < blk.length) finalBytes.push(blk[i]);
     }
 
-    // Build matrix: -1 unset, 0 light, 1 dark; track function modules
     const mat = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
     const isFunc = Array.from({ length: size }, () => new Uint8Array(size));
 
@@ -170,7 +160,6 @@ window.UtsavQR = (function () {
     drawFinder(0, size - 7);
     drawFinder(size - 7, 0);
 
-    // Alignment patterns
     if (alignPos.length > 0) {
       for (const ar of alignPos) {
         for (const ac of alignPos) {
@@ -185,13 +174,11 @@ window.UtsavQR = (function () {
       }
     }
 
-    // Timing patterns
     for (let i = 8; i < size - 8; i++) {
       if (!isFunc[6][i]) setFunc(6, i, i % 2 === 0);
       if (!isFunc[i][6]) setFunc(i, 6, i % 2 === 0);
     }
 
-    // Dark module & reserve format info areas
     setFunc(size - 8, 8, true);
     for (let i = 0; i < 9; i++) {
       if (i !== 6) {
@@ -204,7 +191,6 @@ window.UtsavQR = (function () {
       if (!isFunc[size - 1 - i][8]) setFunc(size - 1 - i, 8, false);
     }
 
-    // Reserve & write 18-bit BCH Version Information blocks for Versions 7+
     if (ver >= 7) {
       let rem = ver << 12;
       for (let bit = 17; bit >= 12; bit--) {
@@ -218,7 +204,6 @@ window.UtsavQR = (function () {
       }
     }
 
-    // Place data bits in zig-zag
     const allBits = [];
     for (const byte of finalBytes) {
       for (let k = 7; k >= 0; k--) allBits.push((byte >> k) & 1);
@@ -234,7 +219,7 @@ window.UtsavQR = (function () {
           const cc = col - dc;
           if (!isFunc[row][cc]) {
             const bit = bitIdx < allBits.length ? allBits[bitIdx++] : 0;
-            // Apply Mask Pattern 0: (row + col) % 2 === 0
+
             const masked = ((row + cc) % 2 === 0) ? (bit ^ 1) : bit;
             mat[row][cc] = masked;
           }
@@ -243,12 +228,10 @@ window.UtsavQR = (function () {
       upward = !upward;
     }
 
-    // Write Format Info for ECC M (00) + Mask 0 (000) -> 15-bit BCH precomputed: 0x5412 (with XOR mask)
-    // Actual ECC-M (00), Mask-0 (000) format string = 101010000010010 (0x5412)
     const fmt = 0b101010000010010;
     for (let i = 0; i < 15; i++) {
       const bit = (fmt >> (14 - i)) & 1;
-      // Horizontal/vertical copies
+
       if (i < 6) mat[8][i] = bit;
       else if (i < 8) mat[8][i + 1] = bit;
       else mat[8][size - 15 + i] = bit;

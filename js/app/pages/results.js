@@ -1,6 +1,3 @@
-/**
- * Screen H: Results Management (Desktop Table + Mobile Low-Scroll Card Entry & Focus Mode)
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.results = (function () {
@@ -15,7 +12,7 @@ window.UtsavPages.results = (function () {
     activeTab: 'entry',
     mobileFocusMode: false,
     focusIdx: 0,
-    unsavedBuffer: {} // key: `${heatId}_${participantId}` -> { rawValue, status }
+    unsavedBuffer: {}
   };
 
   function render(container) {
@@ -88,7 +85,6 @@ window.UtsavPages.results = (function () {
       </div>
 
       ${sel.activeTab === 'history' ? renderHistoryTab(history) : `
-        <!-- Compact Selector Bar -->
         <div class="card" style="margin-bottom:14px;">
           <div class="card-body" style="padding:12px 14px; display:flex; flex-direction:column; gap:10px;">
             <div class="form-grid-3">
@@ -149,7 +145,6 @@ window.UtsavPages.results = (function () {
               </div>
             </div>
 
-            <!-- Desktop Inline Table -->
             <div class="table-wrap desktop-table-only">
               <table class="data-table">
                 <thead>
@@ -208,7 +203,6 @@ window.UtsavPages.results = (function () {
               </table>
             </div>
 
-            <!-- Mobile Result Entry (Compact List OR 1-by-1 Focus Card) -->
             <div class="mobile-only-block" id="mobile-result-area">
               ${sel.mobileFocusMode ? renderMobileFocusEditor(activeHeat, parts, heatResults, unitLabel) : renderMobileResultList(activeHeat, parts, heatResults)}
             </div>
@@ -219,7 +213,6 @@ window.UtsavPages.results = (function () {
             </div>
           </div>
 
-          <!-- Mobile Sticky Primary Action Bar -->
           <div class="mobile-sticky-bar">
             <button type="button" class="btn btn-secondary" id="mob-save-draft" style="flex:1;">
               Save Draft ${unsavedCount > 0 ? `(${unsavedCount})` : ''}
@@ -335,7 +328,6 @@ window.UtsavPages.results = (function () {
       render(container);
     });
 
-    // Buffer unsaved edits across both desktop & mobile inputs
     const bufferChange = (pid, rawValue, status) => {
       sel.unsavedBuffer[`${activeHeat.id}_${pid}`] = { rawValue, status };
     };
@@ -407,7 +399,6 @@ window.UtsavPages.results = (function () {
     container.querySelector('#btn-save-all-rows')?.addEventListener('click', handleSaveDraft);
     container.querySelector('#mob-save-draft')?.addEventListener('click', handleSaveDraft);
 
-    // Focus 1-by-1 buttons
     container.querySelector('#focus-prev')?.addEventListener('click', () => {
       if (sel.focusIdx > 0) { sel.focusIdx--; render(container); }
     });

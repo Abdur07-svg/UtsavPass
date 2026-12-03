@@ -1,16 +1,9 @@
-/* ==========================================================================
-   UtsavPass Mobile-First Shell & Responsive Navigation
-   Desktop (>1023px): Collapsible Left Sidebar + Sticky Topbar
-   Mobile (<=1023px): Compact App Bar + Fixed Bottom Navigation + More Sheet
-   ========================================================================== */
-
 .app-shell {
   display: flex;
   min-height: 100vh;
   background-color: var(--bg-canvas);
 }
 
-/* ---- Desktop Sidebar ---- */
 .sidebar {
   width: var(--sidebar-width);
   background-color: var(--bg-sidebar);
@@ -210,7 +203,6 @@
 .sidebar-ext-link svg { width: 14px; height: 14px; flex-shrink: 0; }
 .app-shell.sidebar-collapsed .sidebar-ext-link { justify-content: center; padding: 8px 0; }
 
-/* ---- Main Workspace ---- */
 .main-wrapper {
   flex: 1;
   min-width: 0;
@@ -224,7 +216,6 @@
   margin-left: var(--sidebar-collapsed);
 }
 
-/* ---- Sticky Top App Bar ---- */
 .topbar {
   height: var(--topbar-height);
   background-color: var(--bg-surface);
@@ -377,7 +368,6 @@
 
 .profile-name { font-size: 0.8125rem; font-weight: 500; color: var(--text-primary); }
 
-/* ---- Page Content Container ---- */
 .page-content {
   padding: var(--space-6);
   max-width: 1440px;
@@ -386,7 +376,6 @@
   flex: 1;
 }
 
-/* ---- Fixed Mobile Bottom Navigation Bar (<= 1023px) ---- */
 .mobile-bottom-nav {
   display: none;
   position: fixed;
@@ -431,7 +420,6 @@
   color: var(--accent);
 }
 
-/* Global Search Popover */
 .search-results-popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -449,7 +437,6 @@
 }
 .search-results-popover.open { display: block; }
 
-/* More Sheet Grid */
 .more-menu-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -484,13 +471,12 @@
   flex-shrink: 0;
 }
 
-/* ---- Responsive Breakpoints ---- */
 @media (max-width: 1280px) {
   .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1023px) {
-  /* Hide desktop sidebar completely on smartphones/tablets */
+
   .sidebar { display: none !important; }
   .main-wrapper { margin-left: 0 !important; }
   .desktop-expand-btn { display: none !important; }
@@ -556,7 +542,7 @@
   .form-control,
   .form-select {
     height: 44px;
-    font-size: 16px; /* Prevents Android/iOS zoom */
+    font-size: 16px;
   }
 }
 

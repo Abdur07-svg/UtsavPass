@@ -1,11 +1,3 @@
-/**
- * UtsavPass Data Store & Business Logic Service
- * Supports TWO strictly separated modes:
- *   1. Production Mode ('supabase'): Authenticated Supabase Auth + PostgreSQL RLS + RPCs.
- *      Zero localStorage database persistence, zero silent mock fallback.
- *   2. Explicit Local Demo Mode ('demo'): Isolated sample data preview ONLY when explicitly
- *      configured or opted-in via UI button (with prominent demo warning banner).
- */
 window.UtsavStore = (function () {
   const DEMO_STORAGE_KEY = 'utsavpass_demo_state_v3';
   const DEMO_OPTIN_KEY = 'utsavpass_explicit_demo_enabled';
@@ -137,7 +129,6 @@ window.UtsavStore = (function () {
     return state;
   }
 
-  // ---- Theme & UI Prefs ----
   function getTheme() {
     try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (_) { return 'light'; }
   }
@@ -163,7 +154,6 @@ window.UtsavStore = (function () {
     try { localStorage.setItem(SIDEBAR_KEY, flag ? 'true' : 'false'); } catch (_) {}
   }
 
-  // ---- Production Supabase Initialization & Fetching ----
   function mapFestivalRow(row) {
     const s = row.settings || {};
     return {
@@ -202,7 +192,6 @@ window.UtsavStore = (function () {
       return { ok: false, reason: 'unauthenticated', error: 'Sign in required.' };
     }
 
-    // Authoritative role check strictly from festival_members table (never profile.default_role or localStorage)
     const memRes = await sb.select(
       'festival_members',
       `select=festival_id,role,is_active,festivals(*)&profile_id=eq.${encodeURIComponent(sess.user.id)}&is_active=eq.true`,
@@ -591,7 +580,6 @@ window.UtsavStore = (function () {
     return { ok: true, newItems };
   }
 
-  // ---- Strict Operator Desk Session Validation ----
   async function validateOperatorToken(rawToken) {
     const cleanToken = String(rawToken || '').trim();
     if (!cleanToken) {
@@ -755,7 +743,6 @@ window.UtsavStore = (function () {
     return { totalRegistrations: rows.length, totalCollected, recent: quickLookup.slice(0, 5), quickLookup };
   }
 
-  // ---- Public Live Results Token-Bound Loader (Zero PII) ----
   async function resolvePublicLivePortal(slug, secret = null) {
     const cleanSlug = String(slug || '').trim();
     if (!cleanSlug) {
@@ -853,7 +840,6 @@ window.UtsavStore = (function () {
     return { ok: true, ...res.data };
   }
 
-  // ---- Festival Scoping ----
   function getFestivals() {
     return getState().festivals;
   }
@@ -939,7 +925,6 @@ window.UtsavStore = (function () {
     return { ok: true, festival: f };
   }
 
-  // ---- Scoped Getters ----
   function activeFestId() {
     return getActiveFestival()?.id || '';
   }
@@ -974,7 +959,6 @@ window.UtsavStore = (function () {
     return getState().payments.filter(p => p.festivalId === festId);
   }
 
-  // ---- Competitions CRUD ----
   async function saveCompetition(payload) {
     const s = getState();
     const festId = payload.festivalId || activeFestId();
@@ -1096,7 +1080,6 @@ window.UtsavStore = (function () {
     return { ok: true };
   }
 
-  // ---- Categories CRUD ----
   async function saveCategory(payload) {
     const festId = payload.festivalId || activeFestId();
     if (!isDemoMode()) {
@@ -1160,7 +1143,6 @@ window.UtsavStore = (function () {
     return { ok: true };
   }
 
-  // ---- Age Category Logic (No DOB, No repAge spoofing, Rejects Ambiguity) ----
   function getAgeCategories(festId = activeFestId()) {
     const s = getState();
     if (Array.isArray(s.ageCategories) && s.ageCategories.some(ac => ac.festivalId === festId)) {
@@ -1222,7 +1204,6 @@ window.UtsavStore = (function () {
       return { eligible: false, ambiguous: false, category: null, reason: 'Age Category selection required.' };
     }
 
-    // 1. Exact range match first (strict uniqueness check)
     const exactMatches = cats.filter(
       c => c.minAge === ageCategoryObj.minAge && c.maxAge === ageCategoryObj.maxAge
     );
@@ -1238,7 +1219,6 @@ window.UtsavStore = (function () {
       };
     }
 
-    // 2. Strict full-range containment (never spoof a representative age to guess partial overlaps)
     const containedMatches = cats.filter(
       c => ageCategoryObj.minAge >= c.minAge && ageCategoryObj.maxAge <= c.maxAge
     );
@@ -1310,7 +1290,6 @@ window.UtsavStore = (function () {
     return { priorFreeCompIds, priorFreeCount: priorFreeCompIds.size };
   }
 
-  // ---- Participant & Registration Creation ----
   async function createRegistrationBatch({
     festivalId,
     operatorId,
@@ -1358,7 +1337,6 @@ window.UtsavStore = (function () {
       phone: phoneCheck.normalized || ''
     });
 
-    // Check category eligibility, ambiguity, & Free-event rules (Max 3 Free, Unlimited/Repeatable Paid)
     const matchedEntries = [];
     let selectedFreeCount = 0;
     for (const compId of selectedCompetitionIds) {
@@ -1462,7 +1440,6 @@ window.UtsavStore = (function () {
       };
     }
 
-    // Explicit Local Demo Mode implementation
     const op = operatorId ? s.operators.find(o => o.id === operatorId && o.festivalId === fest.id) : null;
     const nextBibNum = 1001 + s.participants.filter(p => p.festivalId === fest.id).length;
     const participant = {
@@ -1583,7 +1560,6 @@ window.UtsavStore = (function () {
     return { ok: true, participant_id: partId };
   }
 
-  // ---- Operators & QR Tokens ----
   async function saveOperator(payload) {
     const festId = payload.festivalId || activeFestId();
     if (!isDemoMode()) {
@@ -1694,7 +1670,6 @@ window.UtsavStore = (function () {
     return { ok: true, operator_id: opId };
   }
 
-  // ---- Heats & Phases ----
   async function autoGenerateHeats({ festivalId, competitionId, categoryId, phaseName, capacity }) {
     const festId = festivalId || activeFestId();
     const s = getState();
@@ -1847,7 +1822,6 @@ window.UtsavStore = (function () {
     return { ok: true };
   }
 
-  // ---- Results & Ranking Engine ----
   function recomputeHeatRanks(heatId) {
     const s = getState();
     const heat = s.heats.find(h => h.id === heatId);
@@ -2028,7 +2002,6 @@ window.UtsavStore = (function () {
     return { ok: true, count: rows.length };
   }
 
-  // ---- Payment State Machine ----
   async function transitionPayment(paymentId, action, refInput, notes, methodInput) {
     const s = getState();
     const pay = s.payments.find(p => p.id === paymentId);

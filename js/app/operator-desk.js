@@ -1,10 +1,3 @@
-/**
- * UtsavPass Standalone Operator Registration Desk (`operator.html`)
- * STRICT OPERATOR ISOLATION:
- *   - Requires server-validated ?token=... secret bound to authenticated user, festival, & exact operator ID.
- *   - NO operator switcher dropdown, NO ?op= parameter, NO missing-token fallback, NO "Use Active Demo Desk".
- *   - Uses festival's configured UPI ID + Payee Name dynamically (zero hardcoded fallback).
- */
 window.UtsavOperatorDesk = (function () {
   const { escapeHtml, formatCurrency, validateOptionalPhone, buildUpiPaymentUri } = window.UtsavHelpers;
   const { icon, statusBadge, toast } = window.UtsavUI;
@@ -37,7 +30,7 @@ window.UtsavOperatorDesk = (function () {
     window.UtsavStore.setTheme(window.UtsavStore.getTheme());
 
     const params = new URLSearchParams(window.location.search);
-    // Strict: ONLY read ?token=... (explicitly ignore any untrusted ?op= parameter!)
+
     rawToken = (params.get('token') || '').trim();
 
     document.getElementById('desk-theme-btn')?.addEventListener('click', () => {
@@ -103,7 +96,7 @@ window.UtsavOperatorDesk = (function () {
       if (opBadge) { opBadge.textContent = 'Denied'; opBadge.className = 'badge badge-danger'; }
       const hasSbSess = Boolean(window.UtsavSupabase.getStoredSession('operator'));
       if (signOutBtn) signOutBtn.style.display = (!window.UtsavStore.isDemoMode() && hasSbSess) ? 'inline-flex' : 'none';
-      // Strict: Never disclose other operator names or private festival details on failure
+
       renderAccessDenied(root, 'Access Denied', res.error || 'This desk token is invalid, revoked, expired, or not assigned to your account.');
       return;
     }
@@ -232,7 +225,6 @@ window.UtsavOperatorDesk = (function () {
       ? `<div style="margin-bottom:10px; padding:8px 12px; border-radius:var(--radius-sm); background:var(--warning-subtle); color:var(--warning-text); font-size:0.75rem;"><strong>LOCAL DEMO DESK:</strong> Offline preview data only.</div>`
       : '';
 
-    // Strict Operator Isolation: Fixed read-only identity badge + own-desk live count ONLY — zero operator switcher!
     const headerStrip = demoWarn + `
       <div style="margin-bottom:12px; padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px;">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">

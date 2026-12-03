@@ -1,7 +1,3 @@
-/**
- * UtsavPass Reusable UI Component Library
- * Modals, Drawers, Toasts, Confirmations, Badges, Pagination, Empty States
- */
 window.UtsavUI = (function () {
   const { escapeHtml } = window.UtsavHelpers;
 

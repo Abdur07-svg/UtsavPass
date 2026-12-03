@@ -1,6 +1,3 @@
-/**
- * Screen J: Live Results Management & Public Portal QR (Desktop + Mobile Cards)
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages['live-results'] = (function () {

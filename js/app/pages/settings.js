@@ -1,7 +1,3 @@
-/**
- * Screen K: Festival & Application Settings
- * Includes validated UPI ID & Payee Display Name persistence to Supabase with live preview.
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.settings = (function () {
@@ -34,7 +30,6 @@ window.UtsavPages.settings = (function () {
       </div>
 
       <form id="settings-form" class="grid-2">
-        <!-- Festival Info & UPI Details -->
         <div class="card">
           <div class="card-header">
             <div>
@@ -90,7 +85,6 @@ window.UtsavPages.settings = (function () {
           </div>
         </div>
 
-        <!-- Registration & Heat Rules -->
         <div class="card">
           <div class="card-header">
             <div>
@@ -129,7 +123,6 @@ window.UtsavPages.settings = (function () {
           </div>
         </div>
 
-        <!-- Profile Preferences -->
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Controller Profile</h3>
@@ -141,7 +134,6 @@ window.UtsavPages.settings = (function () {
           </div>
         </div>
 
-        <!-- Appearance -->
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Appearance & Interface</h3>

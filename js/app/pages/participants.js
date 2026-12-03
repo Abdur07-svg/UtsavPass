@@ -1,6 +1,3 @@
-/**
- * Screen E: Participant Directory (Age Category + Optional Mobile Number)
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.participants = (function () {

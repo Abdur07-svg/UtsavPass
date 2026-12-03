@@ -1,8 +1,3 @@
-/**
- * Screen F: Operator & Cryptographic QR Token Management
- * Links strictly carry ONLY ?token=<raw_token> (zero &op= parameter).
- * Raw secret tokens are never persisted in DB plaintext; rotating issues a fresh token and displays a one-time QR modal.
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.operators = (function () {

@@ -1,6 +1,3 @@
-/**
- * UtsavPass Utilities - Helpers, Formatting, UPI URI Builder, CSV Export, Cryptographic IDs
- */
 window.UtsavHelpers = (function () {
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
@@ -80,10 +77,6 @@ window.UtsavHelpers = (function () {
     return { valid: true, normalized: trimmed };
   }
 
-  /**
-   * Builds a strictly validated UPI deep-link URI from festival settings.
-   * Never uses a hardcoded fallback UPI ID.
-   */
   function buildUpiPaymentUri({ upiId, payeeName, amount, note }) {
     const upiCheck = validateUpiId(upiId);
     if (!upiCheck.valid) {

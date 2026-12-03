@@ -1,8 +1,3 @@
-/**
- * Screen D: Registration Management
- * 4-Step Wizard with Searchable Age Category (No DOB), Optional Mobile Number,
- * and Immediate Paid Confirmation across Cash, UPI, Bank Transfer, Other.
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.registrations = (function () {

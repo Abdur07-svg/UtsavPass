@@ -1,8 +1,3 @@
-/**
- * Screen G: Heats & Phases Management
- * Desktop: Multi-card grid + Master directory
- * Mobile: Compact selectors, Phase tabs, Horizontal Heat Selector Chips, Single active heat participant list
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.heats = (function () {
@@ -68,7 +63,6 @@ window.UtsavPages.heats = (function () {
         </div>
       </div>
 
-      <!-- Compact Selectors -->
       <div class="card" style="margin-bottom:14px;">
         <div class="card-body" style="padding:12px 14px;">
           <div class="form-grid">
@@ -88,7 +82,6 @@ window.UtsavPages.heats = (function () {
         </div>
       </div>
 
-      <!-- Phase Tabs -->
       ${catPhases.length ? `
         <div class="tabs-bar">
           ${catPhases.map(ph => `
@@ -97,7 +90,6 @@ window.UtsavPages.heats = (function () {
         </div>
       ` : ''}
 
-      <!-- Advancement Summary Pill -->
       ${qualifyingEntries.length ? `
         <div class="card" style="margin-bottom:14px; border-left:3px solid var(--success);">
           <div class="card-body" style="padding:10px 14px;">
@@ -121,12 +113,10 @@ window.UtsavPages.heats = (function () {
           })}
         </div>
       ` : `
-        <!-- Desktop View: Multi-Column Heat Cards -->
         <div class="heats-grid desktop-only-block" style="display:grid;">
           ${phaseHeats.map(h => renderHeatCard(h, parts, results, qualifiersLimit, phaseHeats.length > 1)).join('')}
         </div>
 
-        <!-- Mobile View: Horizontal Heat Selector Chips + Single Active Heat Card -->
         <div class="mobile-only-block">
           <div class="chips-scroller" style="margin-bottom:12px;">
             ${phaseHeats.map(h => `
@@ -140,7 +130,6 @@ window.UtsavPages.heats = (function () {
       `}
     `;
 
-    // Bind events
     container.querySelector('#heat-sel-comp').addEventListener('change', (e) => { sel.competitionId = e.target.value; sel.categoryId = null; sel.phaseId = null; sel.activeHeatId = null; render(container); });
     container.querySelector('#heat-sel-cat').addEventListener('change', (e) => { sel.categoryId = e.target.value; sel.phaseId = null; sel.activeHeatId = null; render(container); });
     container.querySelectorAll('[data-heat-phase-tab]').forEach(tab => {

@@ -1,8 +1,3 @@
-/**
- * Screen I: Payment Management & Collection History
- * Operator-confirmed payments immediately appear as Paid without needing Controller approval.
- * Controller reviews collection totals by method and retains authorized Refund controls.
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.payments = (function () {
@@ -68,7 +63,6 @@ window.UtsavPages.payments = (function () {
         </div>
       </div>
 
-      <!-- 6 Collection Breakdown KPIs -->
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-top"><span class="kpi-label">Total Collected</span><span class="kpi-icon emerald">${icon('check-circle')}</span></div>

@@ -1,8 +1,3 @@
-/**
- * UtsavPass Rich Multi-Festival Mock Data
- * Designed with clean relational IDs mirroring the Supabase schema
- * so swapping to Supabase queries requires zero UI changes.
- */
 window.UtsavMockData = (function () {
   function createInitialState() {
     return {
@@ -57,7 +52,7 @@ window.UtsavMockData = (function () {
         }
       ],
       competitions: [
-        // Festival 2026
+
         {
           id: 'comp_100m',
           festivalId: 'fest_2026',
@@ -184,7 +179,7 @@ window.UtsavMockData = (function () {
           venueSpot: 'East Stage Lawn',
           description: 'Classic musical chair elimination rounds.'
         },
-        // Festival 2025
+
         {
           id: 'comp_2025_200m',
           festivalId: 'fest_2025',
@@ -229,24 +224,24 @@ window.UtsavMockData = (function () {
         }
       ],
       categories: [
-        // 100m categories
+
         { id: 'cat_100_b9_12', festivalId: 'fest_2026', competitionId: 'comp_100m', name: 'Boys 9–12 Years', minAge: 9, maxAge: 12, gender: 'male', capacity: 24 },
         { id: 'cat_100_g9_12', festivalId: 'fest_2026', competitionId: 'comp_100m', name: 'Girls 9–12 Years', minAge: 9, maxAge: 12, gender: 'female', capacity: 20 },
         { id: 'cat_100_b13_16', festivalId: 'fest_2026', competitionId: 'comp_100m', name: 'Boys 13–16 Years', minAge: 13, maxAge: 16, gender: 'male', capacity: 24 },
         { id: 'cat_100_g13_16', festivalId: 'fest_2026', competitionId: 'comp_100m', name: 'Girls 13–16 Years', minAge: 13, maxAge: 16, gender: 'female', capacity: 20 },
-        // Long Jump categories
+
         { id: 'cat_lj_b13_18', festivalId: 'fest_2026', competitionId: 'comp_longjump', name: 'Boys 13–18 Years', minAge: 13, maxAge: 18, gender: 'male', capacity: 20 },
         { id: 'cat_lj_g13_18', festivalId: 'fest_2026', competitionId: 'comp_longjump', name: 'Girls 13–18 Years', minAge: 13, maxAge: 18, gender: 'female', capacity: 20 },
-        // Hari Bhanga categories
+
         { id: 'cat_hari_open', festivalId: 'fest_2026', competitionId: 'comp_hari', name: 'Open All (14–60 Years)', minAge: 14, maxAge: 60, gender: 'all', capacity: 80 },
-        // Drawing categories
+
         { id: 'cat_drw_jr', festivalId: 'fest_2026', competitionId: 'comp_drawing', name: 'Sub-Junior (5–10 Years)', minAge: 5, maxAge: 10, gender: 'all', capacity: 25 },
         { id: 'cat_drw_sr', festivalId: 'fest_2026', competitionId: 'comp_drawing', name: 'Junior (11–16 Years)', minAge: 11, maxAge: 16, gender: 'all', capacity: 25 },
-        // Single-wicket cricket
+
         { id: 'cat_crk_open', festivalId: 'fest_2026', competitionId: 'comp_cricket', name: 'Men Open (13–35 Years)', minAge: 13, maxAge: 35, gender: 'male', capacity: 32 },
-        // Musical chair
+
         { id: 'cat_mc_women', festivalId: 'fest_2026', competitionId: 'comp_musical', name: 'Women & Girls (8–45 Years)', minAge: 8, maxAge: 45, gender: 'female', capacity: 45 },
-        // 2025 categories
+
         { id: 'cat_25_200_open', festivalId: 'fest_2025', competitionId: 'comp_2025_200m', name: 'Youth Open (12–22 Years)', minAge: 12, maxAge: 22, gender: 'all', capacity: 40 },
         { id: 'cat_25_hari_open', festivalId: 'fest_2025', competitionId: 'comp_2025_hari', name: 'Open Adults (14–60 Years)', minAge: 14, maxAge: 60, gender: 'all', capacity: 50 }
       ],
@@ -312,13 +307,13 @@ window.UtsavMockData = (function () {
         { id: 'part_13', festivalId: 'fest_2026', bibNumber: 'UP-1013', name: 'Bimalendu Jana', ageCategory: 'Open Category (14–60 Years)', age: 28, gender: 'male', phone: '+91 98302 11213', village: 'Kodalia' },
         { id: 'part_14', festivalId: 'fest_2026', bibNumber: 'UP-1014', name: 'Pritam Saha', ageCategory: 'Open Category (14–60 Years)', age: 22, gender: 'male', phone: '+91 98302 11214', village: 'Narendrapur' },
         { id: 'part_15', festivalId: 'fest_2026', bibNumber: 'UP-1015', name: 'Moumita Sen', ageCategory: 'Open Category (14–60 Years)', age: 19, gender: 'female', phone: '+91 98302 11215', village: 'Sonarpur' },
-        // Festival 2025 participants
+
         { id: 'part_25_1', festivalId: 'fest_2025', bibNumber: 'SH-201', name: 'Ritwik Bose', ageCategory: 'Youth Open (12–22 Years)', age: 17, gender: 'male', phone: '+91 98310 55401', village: 'Baruipur' },
         { id: 'part_25_2', festivalId: 'fest_2025', bibNumber: 'SH-202', name: 'Sneha Adhikary', ageCategory: 'Youth Open (12–22 Years)', age: 16, gender: 'female', phone: '+91 98310 55402', village: 'Baruipur' },
         { id: 'part_25_3', festivalId: 'fest_2025', bibNumber: 'SH-203', name: 'Kunal Sardar', ageCategory: 'Open Adults (14–60 Years)', age: 17, gender: 'male', phone: '+91 98310 55403', village: 'Champahati' }
       ],
       registrations: [
-        // Boys 9-12 100m entries (8 participants -> makes 2 balanced heats of 4!)
+
         { id: 'reg_1', regNumber: 'REG-2026-0101', festivalId: 'fest_2026', participantId: 'part_1', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', operatorId: 'op_1', registeredAt: '2026-03-10T09:15:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_2', regNumber: 'REG-2026-0102', festivalId: 'fest_2026', participantId: 'part_2', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', operatorId: 'op_1', registeredAt: '2026-03-10T09:42:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_3', regNumber: 'REG-2026-0103', festivalId: 'fest_2026', participantId: 'part_3', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', operatorId: 'op_2', registeredAt: '2026-03-11T10:10:00', feeSnapshot: 0, paymentStatus: 'not_required' },
@@ -327,19 +322,19 @@ window.UtsavMockData = (function () {
         { id: 'reg_6', regNumber: 'REG-2026-0106', festivalId: 'fest_2026', participantId: 'part_6', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', operatorId: 'op_1', registeredAt: '2026-03-12T14:20:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_7', regNumber: 'REG-2026-0107', festivalId: 'fest_2026', participantId: 'part_7', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', operatorId: 'op_2', registeredAt: '2026-03-13T09:50:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_8', regNumber: 'REG-2026-0108', festivalId: 'fest_2026', participantId: 'part_8', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', operatorId: 'op_2', registeredAt: '2026-03-13T15:12:00', feeSnapshot: 0, paymentStatus: 'not_required' },
-        // Drawing & Girls 100m
+
         { id: 'reg_9', regNumber: 'REG-2026-0109', festivalId: 'fest_2026', participantId: 'part_1', competitionId: 'comp_drawing', categoryId: 'cat_drw_jr', operatorId: 'op_1', registeredAt: '2026-03-10T09:16:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_10', regNumber: 'REG-2026-0110', festivalId: 'fest_2026', participantId: 'part_9', competitionId: 'comp_100m', categoryId: 'cat_100_g9_12', operatorId: 'op_2', registeredAt: '2026-03-13T16:00:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_11', regNumber: 'REG-2026-0111', festivalId: 'fest_2026', participantId: 'part_10', competitionId: 'comp_100m', categoryId: 'cat_100_g13_16', operatorId: 'op_1', registeredAt: '2026-03-14T10:05:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_12', regNumber: 'REG-2026-0112', festivalId: 'fest_2026', participantId: 'part_11', competitionId: 'comp_longjump', categoryId: 'cat_lj_b13_18', operatorId: 'op_1', registeredAt: '2026-03-14T11:30:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_13', regNumber: 'REG-2026-0113', festivalId: 'fest_2026', participantId: 'part_12', competitionId: 'comp_musical', categoryId: 'cat_mc_women', operatorId: 'op_2', registeredAt: '2026-03-14T12:15:00', feeSnapshot: 0, paymentStatus: 'not_required' },
-        // Paid Hari Bhanga & Cricket registrations
+
         { id: 'reg_14', regNumber: 'REG-2026-0114', festivalId: 'fest_2026', participantId: 'part_13', competitionId: 'comp_hari', categoryId: 'cat_hari_open', operatorId: 'op_1', registeredAt: '2026-03-14T14:10:00', feeSnapshot: 50, paymentStatus: 'paid' },
         { id: 'reg_15', regNumber: 'REG-2026-0115', festivalId: 'fest_2026', participantId: 'part_14', competitionId: 'comp_hari', categoryId: 'cat_hari_open', operatorId: 'op_2', registeredAt: '2026-03-14T15:20:00', feeSnapshot: 50, paymentStatus: 'pending' },
         { id: 'reg_16', regNumber: 'REG-2026-0116', festivalId: 'fest_2026', participantId: 'part_15', competitionId: 'comp_hari', categoryId: 'cat_hari_open', operatorId: 'op_2', registeredAt: '2026-03-15T08:45:00', feeSnapshot: 50, paymentStatus: 'paid' },
         { id: 'reg_17', regNumber: 'REG-2026-0117', festivalId: 'fest_2026', participantId: 'part_14', competitionId: 'comp_cricket', categoryId: 'cat_crk_open', operatorId: 'op_1', registeredAt: '2026-03-15T09:10:00', feeSnapshot: 100, paymentStatus: 'paid' },
         { id: 'reg_18', regNumber: 'REG-2026-0118', festivalId: 'fest_2026', participantId: 'part_11', competitionId: 'comp_cricket', categoryId: 'cat_crk_open', operatorId: 'op_1', registeredAt: '2026-03-15T09:30:00', feeSnapshot: 100, paymentStatus: 'refunded' },
-        // 2025 registrations
+
         { id: 'reg_25_1', regNumber: 'REG-2025-0011', festivalId: 'fest_2025', participantId: 'part_25_1', competitionId: 'comp_2025_200m', categoryId: 'cat_25_200_open', operatorId: 'op_4', registeredAt: '2025-10-10T10:00:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_25_2', regNumber: 'REG-2025-0012', festivalId: 'fest_2025', participantId: 'part_25_2', competitionId: 'comp_2025_200m', categoryId: 'cat_25_200_open', operatorId: 'op_4', registeredAt: '2025-10-10T10:20:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_25_3', regNumber: 'REG-2025-0013', festivalId: 'fest_2025', participantId: 'part_25_3', competitionId: 'comp_2025_hari', categoryId: 'cat_25_hari_open', operatorId: 'op_4', registeredAt: '2025-10-11T11:00:00', feeSnapshot: 40, paymentStatus: 'paid' }
@@ -421,21 +416,21 @@ window.UtsavMockData = (function () {
         }
       ],
       results: [
-        // Heat 1 of 100m Boys 9-12 (Published + Finalized, with tie at Rank 1!)
+
         { id: 'res_1', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_1', participantId: 'part_1', lane: 1, rawValue: '13.42', numericValue: 13.42, status: 'completed', rank: 1, isTied: true, workflowState: 'published', updatedAt: '2026-03-15T10:15:00' },
         { id: 'res_2', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_1', participantId: 'part_2', lane: 2, rawValue: '13.42', numericValue: 13.42, status: 'completed', rank: 1, isTied: true, workflowState: 'published', updatedAt: '2026-03-15T10:15:00' },
         { id: 'res_3', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_1', participantId: 'part_3', lane: 3, rawValue: '13.95', numericValue: 13.95, status: 'completed', rank: 3, isTied: false, workflowState: 'published', updatedAt: '2026-03-15T10:15:00' },
         { id: 'res_4', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_1', participantId: 'part_4', lane: 4, rawValue: '14.38', numericValue: 14.38, status: 'completed', rank: 4, isTied: false, workflowState: 'published', updatedAt: '2026-03-15T10:15:00' },
-        // Heat 2 of 100m Boys 9-12 (Finalized, awaiting publish or already published)
+
         { id: 'res_5', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_2', participantId: 'part_5', lane: 1, rawValue: '13.20', numericValue: 13.20, status: 'completed', rank: 1, isTied: false, workflowState: 'published', updatedAt: '2026-03-15T10:32:00' },
         { id: 'res_6', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_2', participantId: 'part_6', lane: 2, rawValue: '13.68', numericValue: 13.68, status: 'completed', rank: 2, isTied: false, workflowState: 'published', updatedAt: '2026-03-15T10:32:00' },
         { id: 'res_7', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_2', participantId: 'part_7', lane: 3, rawValue: '14.02', numericValue: 14.02, status: 'completed', rank: 3, isTied: false, workflowState: 'published', updatedAt: '2026-03-15T10:32:00' },
         { id: 'res_8', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_1', heatId: 'heat_100_b_2', participantId: 'part_8', lane: 4, rawValue: '', numericValue: null, status: 'dns', rank: null, isTied: false, workflowState: 'published', updatedAt: '2026-03-15T10:32:00' },
-        // Final Round Draft entries
+
         { id: 'res_9', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_f', heatId: 'heat_100_b_final', participantId: 'part_1', lane: 1, rawValue: '13.18', numericValue: 13.18, status: 'completed', rank: 2, isTied: false, workflowState: 'draft', updatedAt: '2026-03-15T11:40:00' },
         { id: 'res_10', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_f', heatId: 'heat_100_b_final', participantId: 'part_5', lane: 4, rawValue: '13.05', numericValue: 13.05, status: 'completed', rank: 1, isTied: false, workflowState: 'draft', updatedAt: '2026-03-15T11:40:00' },
         { id: 'res_11', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseId: 'ph_100_b_f', heatId: 'heat_100_b_final', participantId: 'part_2', lane: 2, rawValue: '13.34', numericValue: 13.34, status: 'completed', rank: 3, isTied: false, workflowState: 'draft', updatedAt: '2026-03-15T11:40:00' },
-        // 2025 Published
+
         { id: 'res_25_1', festivalId: 'fest_2025', competitionId: 'comp_2025_200m', categoryId: 'cat_25_200_open', phaseId: 'ph_25_200_f', heatId: 'heat_25_200_final', participantId: 'part_25_1', lane: 1, rawValue: '25.80', numericValue: 25.80, status: 'completed', rank: 1, isTied: false, workflowState: 'published', updatedAt: '2025-10-12T15:00:00' },
         { id: 'res_25_2', festivalId: 'fest_2025', competitionId: 'comp_2025_200m', categoryId: 'cat_25_200_open', phaseId: 'ph_25_200_f', heatId: 'heat_25_200_final', participantId: 'part_25_2', lane: 2, rawValue: '26.45', numericValue: 26.45, status: 'completed', rank: 2, isTied: false, workflowState: 'published', updatedAt: '2025-10-12T15:00:00' }
       ],

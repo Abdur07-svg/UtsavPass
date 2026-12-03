@@ -1,8 +1,3 @@
-/**
- * UtsavPass Lightweight Supabase Client (Auth + PostgREST + RPC)
- * Uses ONLY the public/publishable anon key + user bearer JWT enforced by PostgreSQL RLS.
- * Zero service_role keys, zero localStorage role trust, and isolated session buckets per portal.
- */
 window.UtsavSupabase = (function () {
   function getConfig() {
     return window.UTSAVPASS_CONFIG || { MODE: 'supabase', SUPABASE_URL: '', SUPABASE_ANON_KEY: '' };

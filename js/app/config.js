@@ -1,7 +1,3 @@
-
-/**
- * UtsavPass Production Configuration
- */
 window.UTSAVPASS_CONFIG = {
   MODE: 'supabase',
 

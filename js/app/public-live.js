@@ -1,9 +1,3 @@
-/**
- * UtsavPass Standalone Public Live Results Portal (`live.html`)
- * Token-bound Spectator Leaderboard:
- *   - Requires valid ?festival=<slug> / ?token=<slug>. Zero fallback to unrelated festivals!
- *   - Consumes ONLY sanitized get_public_live_bundle RPC (zero PII, zero phones, zero payment data).
- */
 window.UtsavPublicLive = (function () {
   const { escapeHtml, formatDate, formatDateTime } = window.UtsavHelpers;
   const { icon, statusBadge, toast, emptyState } = window.UtsavUI;

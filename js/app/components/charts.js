@@ -1,7 +1,3 @@
-/**
- * UtsavPass Lightweight SVG Charts
- * Crisp, zero-dependency SaaS charts inspired by Linear and Stripe.
- */
 window.UtsavCharts = (function () {
   const { escapeHtml } = window.UtsavHelpers;
 
@@ -24,7 +20,6 @@ window.UtsavCharts = (function () {
     const slotW = chartW / series.length;
     const barW = Math.min(38, slotW * 0.56);
 
-    // Grid lines
     let grid = '';
     const steps = 4;
     for (let i = 0; i <= steps; i++) {
@@ -36,7 +31,6 @@ window.UtsavCharts = (function () {
       `;
     }
 
-    // Bars
     let bars = '';
     series.forEach((d, idx) => {
       const barH = Math.max(4, (d.count / maxVal) * chartH);

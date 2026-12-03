@@ -1,11 +1,5 @@
-/* ==========================================================================
-   UtsavPass Design System Tokens
-   Inspired by Linear, Stripe Dashboard, and Vercel
-   Primary: Refined Light Theme | Secondary: Sophisticated Dark Theme
-   ========================================================================== */
-
 :root {
-  /* Color Palette - Neutrals & Surfaces */
+
   --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
   --bg-surface-subtle: #f1f5f9;
@@ -13,25 +7,21 @@
   --bg-sidebar: #ffffff;
   --bg-overlay: rgba(15, 23, 42, 0.45);
 
-  /* Borders */
   --border-subtle: #e2e8f0;
   --border-default: #cbd5e1;
   --border-strong: #94a3b8;
 
-  /* Typography Colors */
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
   --text-inverse: #ffffff;
 
-  /* Brand Accent - Crisp Indigo */
   --accent: #4f46e5;
   --accent-hover: #4338ca;
   --accent-subtle: #eef2ff;
   --accent-border: #c7d2fe;
   --accent-text: #4338ca;
 
-  /* Semantic Status Colors */
   --success: #059669;
   --success-subtle: #ecfdf5;
   --success-border: #a7f3d0;
@@ -52,11 +42,9 @@
   --info-border: #bae6fd;
   --info-text: #075985;
 
-  /* Typography */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Spacing Scale */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -66,30 +54,25 @@
   --space-8: 32px;
   --space-10: 40px;
 
-  /* Border Radii */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-full: 9999px;
 
-  /* Elevation & Shadows */
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
   --shadow-lg: 0 12px 28px -4px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.05);
   --shadow-focus: 0 0 0 3px rgba(79, 70, 229, 0.16);
 
-  /* Layout Dimensions */
   --sidebar-width: 248px;
   --sidebar-collapsed: 68px;
   --topbar-height: 56px;
 
-  /* Transitions */
   --ease-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
   --ease-smooth: 220ms cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Z-index */
   --z-sticky: 20;
   --z-sidebar: 40;
   --z-topbar: 30;
@@ -99,7 +82,6 @@
   --z-toast: 120;
 }
 
-/* Sophisticated Dark Theme */
 [data-theme="dark"] {
   --bg-canvas: #09090b;
   --bg-surface: #111115;
@@ -150,7 +132,6 @@
   --shadow-focus: 0 0 0 3px rgba(99, 102, 241, 0.25);
 }
 
-/* Base Reset */
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;

@@ -1,4 +1,3 @@
-// UtsavPass Service Worker (Static App Shell Caching Only; Never Caches Auth or Live API Responses)
 const CACHE_NAME = 'utsavpass-v3-shell';
 const ASSETS_TO_CACHE = [
   './',
@@ -51,7 +50,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  // Strictly NEVER cache Supabase Auth, PostgREST RPC, or cross-origin requests
+
   if (url.origin !== self.location.origin || url.pathname.includes('/auth/') || url.pathname.includes('/rest/')) {
     return;
   }

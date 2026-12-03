@@ -1,13 +1,7 @@
-/* ==========================================================================
-   UtsavPass Screen-Specific & Mobile-First Optimized Styles
-   ========================================================================== */
-
-/* ---- Grid Layouts ---- */
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); }
 .grid-dashboard-main { display: grid; grid-template-columns: 1.45fr 1fr; gap: var(--space-5); margin-bottom: var(--space-5); }
 
-/* ---- Quick Actions Strip ---- */
 .quick-actions-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -50,7 +44,6 @@
 .quick-action-title { font-size: 0.875rem; font-weight: 600; color: var(--text-primary); }
 .quick-action-desc { font-size: 0.75rem; color: var(--text-muted); }
 
-/* ---- Charts & Visualizations ---- */
 .chart-container { width: 100%; min-height: 200px; position: relative; }
 .bar-list { display: flex; flex-direction: column; gap: 12px; }
 .bar-row { display: flex; flex-direction: column; gap: 6px; }
@@ -62,7 +55,6 @@
 .bar-fill.success { background-color: var(--success); }
 .bar-fill.warning { background-color: var(--warning); }
 
-/* ---- Timeline / Upcoming Events ---- */
 .timeline-list { display: flex; flex-direction: column; gap: 10px; }
 .timeline-item {
   display: flex;
@@ -85,7 +77,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- QR Preview Box ---- */
 .qr-card {
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
@@ -125,7 +116,6 @@
   white-space: nowrap;
 }
 
-/* ---- Heats & Phases ---- */
 .heats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -180,7 +170,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Inline Result Input & Mobile Result Cards ---- */
 .result-input {
   width: 112px;
   height: 36px;
@@ -263,18 +252,13 @@
 [data-theme="dark"] .rank-2 { background-color: rgba(148, 163, 184, 0.2); color: #e2e8f0; border-color: rgba(148, 163, 184, 0.35); }
 [data-theme="dark"] .rank-3 { background-color: rgba(249, 115, 22, 0.2); color: #fdba74; border-color: rgba(249, 115, 22, 0.4); }
 
-/* ---- Mobile Sticky Action Footer (Results / Wizard) ---- */
 .mobile-sticky-bar {
   display: none;
 }
 
-/* Mobile Dashboard Switcher */
 .mobile-only-block { display: none; }
 .desktop-only-block { display: block; }
 
-/* ==========================================================================
-   STANDALONE OPERATOR REGISTRATION DESK (operator.html)
-   ========================================================================== */
 .desk-header {
   min-height: 56px;
   background-color: var(--bg-surface);
@@ -348,9 +332,6 @@
   background-color: var(--bg-surface-subtle);
 }
 
-/* ==========================================================================
-   STANDALONE PUBLIC LIVE RESULTS PORTAL (live.html)
-   ========================================================================== */
 .public-hero {
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
@@ -396,7 +377,6 @@
 .podium-card.silver { border-top: 3px solid #94a3b8; }
 .podium-card.bronze { border-top: 3px solid #ea580c; }
 
-/* ---- Responsive Rules ---- */
 @media (max-width: 1023px) {
   .grid-dashboard-main,
   .grid-2,

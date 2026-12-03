@@ -1,6 +1,3 @@
-/**
- * Screen C: Category Management (Desktop Table + Mobile Compact Cards + Auto-Gen Preview)
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.categories = (function () {
@@ -58,7 +55,6 @@ window.UtsavPages.categories = (function () {
           title: 'No categories found',
           desc: 'Create divisions manually or preview auto-generated brackets.'
         }) : `
-          <!-- Desktop Table -->
           <div class="table-wrap desktop-table-only">
             <table class="data-table">
               <thead>
@@ -88,7 +84,6 @@ window.UtsavPages.categories = (function () {
             </table>
           </div>
 
-          <!-- Mobile Compact Cards -->
           <div class="mobile-cards-list">
             ${filtered.map(cat => {
               const comp = comps.find(c => c.id === cat.competitionId);

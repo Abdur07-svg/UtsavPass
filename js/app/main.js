@@ -1,8 +1,3 @@
-/**
- * UtsavPass Main Controller Shell Orchestrator
- * Enforces server-verified Main Controller authentication and festival_members.role authorization
- * BEFORE rendering any controller shell, sidebar, or dashboard data.
- */
 window.UtsavMain = (function () {
   const { escapeHtml } = window.UtsavHelpers;
   const { icon, toast, openDrawer, closeDrawer } = window.UtsavUI;
@@ -75,7 +70,6 @@ window.UtsavMain = (function () {
     const authGate = document.getElementById('auth-gate');
     const shell = document.getElementById('app-shell');
 
-    // Never reveal controller UI before verifying role/session
     if (shell) shell.style.display = 'none';
     if (authGate) {
       authGate.style.display = 'flex';
@@ -199,7 +193,6 @@ window.UtsavMain = (function () {
       return;
     }
 
-    // Default: unauthenticated login form
     authGate.innerHTML = `
       <div class="card" style="max-width:420px; width:100%;">
         <div class="card-header">

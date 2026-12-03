@@ -12,7 +12,6 @@
   <link rel="stylesheet" href="css/app/pages.css">
 </head>
 <body>
-  <!-- Inline Vector Icon Sprite (Offline Lucide-style 1.75px stroke) -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
     <defs>
       <symbol id="icon-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
@@ -62,7 +61,6 @@
   <div id="app-shell" class="app-shell" style="display:none;">
     <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
 
-    <!-- Collapsible Sidebar Navigation -->
     <aside class="sidebar" aria-label="Primary Navigation">
       <div class="sidebar-header">
         <a href="#dashboard" class="brand-link">
@@ -77,13 +75,11 @@
         </button>
       </div>
 
-      <!-- Festival Switcher -->
       <div class="sidebar-festival-box">
         <label for="sidebar-festival-selector" class="festival-select-label">Active Festival</label>
         <select id="sidebar-festival-selector" class="festival-selector"></select>
       </div>
 
-      <!-- Grouped Nav Items -->
       <nav class="sidebar-nav">
         <div class="nav-section-label">Overview</div>
         <button type="button" class="nav-link active" data-route="dashboard">
@@ -142,7 +138,6 @@
         </button>
       </nav>
 
-      <!-- Quick Links to Separate Interfaces -->
       <div class="sidebar-footer">
         <a href="operator.html" target="_blank" class="sidebar-ext-link" title="Open Standalone Operator Desk">
           <span class="sidebar-footer-text">Operator Desk</span>
@@ -155,7 +150,6 @@
       </div>
     </aside>
 
-    <!-- Main Content Column -->
     <div class="main-wrapper">
       <header class="topbar">
         <div class="topbar-left">
@@ -228,7 +222,6 @@
       <main id="page-content" class="page-content"></main>
     </div>
 
-    <!-- Fixed Mobile Bottom Navigation Bar (<= 1023px) -->
     <nav class="mobile-bottom-nav" aria-label="Mobile Bottom Navigation">
       <button type="button" class="bottom-nav-btn active" data-route="dashboard">
         <svg><use href="#icon-dashboard"></use></svg>
@@ -253,7 +246,6 @@
     </nav>
   </div>
 
-  <!-- Scripts -->
   <script src="js/app/config.js"></script>
   <script src="js/app/utils/helpers.js"></script>
   <script src="js/app/utils/qr.js"></script>

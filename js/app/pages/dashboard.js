@@ -1,8 +1,3 @@
-/**
- * Screen A: Controller Dashboard Overview
- * Desktop: 6 KPIs + Charts + Recent Regs + Payment Summary + Schedule
- * Mobile (<=767px): Compact Header + 2x2 Essential KPIs + 2x2 Quick Actions + Tabbed Operational Feed
- */
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.dashboard = (function () {
@@ -59,7 +54,6 @@ window.UtsavPages.dashboard = (function () {
         </div>
       </div>
 
-      <!-- Desktop 6-KPI Grid -->
       <div class="kpi-grid desktop-only-block" style="display:grid;">
         <div class="kpi-card">
           <div class="kpi-top"><span class="kpi-label">Total Participants</span><span class="kpi-icon indigo">${icon('users')}</span></div>
@@ -93,7 +87,6 @@ window.UtsavPages.dashboard = (function () {
         </div>
       </div>
 
-      <!-- Mobile 2x2 Essential KPI Grid -->
       <div class="mobile-only-block">
         <div class="kpi-grid" style="margin-bottom:14px;">
           <div class="kpi-card">
@@ -119,7 +112,6 @@ window.UtsavPages.dashboard = (function () {
         </div>
       </div>
 
-      <!-- Quick Actions -->
       <div class="quick-actions-grid">
         <button type="button" class="quick-action-card" data-navigate="registrations">
           <span class="quick-action-icon">${icon('user-plus')}</span>
@@ -151,7 +143,6 @@ window.UtsavPages.dashboard = (function () {
         </button>
       </div>
 
-      <!-- Desktop Full Charts + Bottom Grid -->
       <div class="desktop-only-block">
         <div class="grid-dashboard-main">
           <div class="card">
@@ -226,7 +217,6 @@ window.UtsavPages.dashboard = (function () {
         </div>
       </div>
 
-      <!-- Mobile Tabbed Operational Feed (Low Scroll) -->
       <div class="mobile-only-block">
         <div class="tabs-bar">
           <button type="button" class="tab-btn ${mobileTab === 'recent' ? 'active' : ''}" data-mob-dash-tab="recent">Recent Regs</button>
