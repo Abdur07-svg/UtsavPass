@@ -56,7 +56,10 @@ window.UtsavPages.heats = (function () {
           <p class="page-subtitle">Rule: Top ${qualifiersLimit} advance · ${enrolledRegs.length} enrolled</p>
         </div>
         <div class="page-actions">
-          <input type="number" id="heat-cap-input" class="form-control" title="Heat Capacity" style="width:68px; height:36px;" min="2" max="20" value="${fest.defaultHeatCapacity || 6}">
+          <input type="number" id="heat-cap-input" class="form-control" title="Heat Capacity" style="width:74px; height:36px;" min="2" max="500" value="${fest.defaultHeatCapacity || 6}">
+          <button type="button" class="btn btn-secondary" id="btn-single-group-heat" title="Put all enrolled players into 1 unified Final Heat" ${!sel.categoryId || enrolledRegs.length === 0 ? 'disabled' : ''}>
+            All in 1 Group (${enrolledRegs.length})
+          </button>
           <button type="button" class="btn btn-primary" id="btn-auto-gen-heats" ${!sel.categoryId ? 'disabled' : ''}>
             ${icon('sparkles')} Auto-Generate
           </button>
@@ -139,8 +142,10 @@ window.UtsavPages.heats = (function () {
       chip.addEventListener('click', () => { sel.activeHeatId = chip.dataset.mobHeatChip; render(container); });
     });
 
-    const doGenerate = async () => {
-      const cap = Number(container.querySelector('#heat-cap-input').value || 6);
+    const doGenerate = async (explicitCap = null) => {
+      const cap = explicitCap !== null
+        ? Math.max(2, Number(explicitCap))
+        : Math.max(2, Number(container.querySelector('#heat-cap-input').value || 6));
       const res = await window.UtsavStore.autoGenerateHeats({
         festivalId: fest.id,
         competitionId: sel.competitionId,
@@ -150,12 +155,13 @@ window.UtsavPages.heats = (function () {
       if (!res.ok) { toast('Generation Failed', res.error, 'danger'); return; }
       sel.phaseId = res.phase.id;
       sel.activeHeatId = res.heats[0]?.id || null;
-      toast('Heats Generated', `Created ${res.heats.length} balanced heat(s).`, 'success');
+      toast('Heats Generated', res.heats.length === 1 ? `All ${enrolledRegs.length} player(s) placed in 1 unified Final Heat.` : `Created ${res.heats.length} balanced heat(s).`, 'success');
       render(container);
     };
 
-    container.querySelector('#btn-auto-gen-heats').addEventListener('click', doGenerate);
-    container.querySelector('#btn-empty-gen-heats')?.addEventListener('click', doGenerate);
+    container.querySelector('#btn-single-group-heat')?.addEventListener('click', () => doGenerate(Math.max(2, enrolledRegs.length)));
+    container.querySelector('#btn-auto-gen-heats').addEventListener('click', () => doGenerate(null));
+    container.querySelector('#btn-empty-gen-heats')?.addEventListener('click', () => doGenerate(null));
 
     container.querySelectorAll('[data-move-part]').forEach(btn => {
       btn.addEventListener('click', () => {

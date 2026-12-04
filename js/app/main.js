@@ -225,6 +225,11 @@ window.UtsavMain = (function () {
       </div>
     `;
 
+    authGate.querySelector('#btn-launch-explicit-demo')?.addEventListener('click', () => {
+      window.UtsavStore.enableExplicitDemoMode();
+      init();
+    });
+
     authGate.querySelector('#controller-login-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = authGate.querySelector('#login-email').value;

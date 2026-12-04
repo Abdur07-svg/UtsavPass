@@ -1,5 +1,5 @@
 window.UtsavStore = (function () {
-  const DEMO_STORAGE_KEY = 'utsavpass_demo_state_v3';
+  const DEMO_STORAGE_KEY = 'utsavpass_demo_state_v4';
   const DEMO_OPTIN_KEY = 'utsavpass_explicit_demo_enabled';
   const THEME_KEY = 'utsavpass_theme';
   const SIDEBAR_KEY = 'utsavpass_sidebar_collapsed';
@@ -455,6 +455,7 @@ window.UtsavStore = (function () {
       participantId: r.participant_id,
       rawValue: r.raw_value || '',
       numericValue: r.numeric_value !== null ? Number(r.numeric_value) : null,
+      tieBreakOrder: Number(r.tie_break_order || 0),
       status: r.status,
       rank: r.rank,
       isTied: Boolean(r.is_tied),
@@ -1838,11 +1839,22 @@ window.UtsavStore = (function () {
       r.isTied = false;
     });
 
-    valid.sort((a, b) => order === 'asc' ? a.numericValue - b.numericValue : b.numericValue - a.numericValue);
+    const tbSortVal = (r) => (Number(r.tieBreakOrder || 0) > 0 ? Number(r.tieBreakOrder) : 999999);
+    const tbSlot = (r) => (Number(r.tieBreakOrder || 0) > 0 ? Number(r.tieBreakOrder) : 0);
+
+    valid.sort((a, b) => {
+      const primary = order === 'asc' ? a.numericValue - b.numericValue : b.numericValue - a.numericValue;
+      if (primary !== 0) return primary;
+      return tbSortVal(a) - tbSortVal(b);
+    });
 
     let currentRank = 1;
     for (let i = 0; i < valid.length; i++) {
-      if (i > 0 && valid[i].numericValue === valid[i - 1].numericValue) {
+      if (
+        i > 0 &&
+        valid[i].numericValue === valid[i - 1].numericValue &&
+        tbSlot(valid[i]) === tbSlot(valid[i - 1])
+      ) {
         valid[i].rank = valid[i - 1].rank;
         valid[i].isTied = true;
         valid[i - 1].isTied = true;
@@ -1852,6 +1864,38 @@ window.UtsavStore = (function () {
         valid[i].isTied = false;
       }
     }
+  }
+
+  async function resolveHeatTieBreak(heatId, orderedParticipantIds, notesList = []) {
+    const s = getState();
+    const heat = s.heats.find(h => h.id === heatId);
+    if (!heat) return { ok: false, error: 'Heat not found.' };
+    if (!Array.isArray(orderedParticipantIds) || orderedParticipantIds.length < 2) {
+      return { ok: false, error: 'Select at least 2 tied participants.' };
+    }
+
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('resolve_heat_tie_break', {
+        p_festival_id: heat.festivalId,
+        p_heat_id: heatId,
+        p_ordered_participant_ids: orderedParticipantIds,
+        p_notes: orderedParticipantIds.map((_, idx) => notesList[idx] || `Tie-break rank #${idx + 1}`)
+      }, { scope: 'controller' });
+      if (!rpcRes.ok) return { ok: false, error: rpcRes.error || 'Run migration 029 in Supabase SQL Editor first.' };
+      await loadFestivalDataFromSupabase(heat.festivalId);
+      return { ok: true };
+    }
+
+    orderedParticipantIds.forEach((pid, idx) => {
+      const r = s.results.find(x => x.heatId === heatId && x.participantId === pid);
+      if (r) {
+        r.tieBreakOrder = idx + 1;
+        r.updatedAt = new Date().toISOString();
+      }
+    });
+    recomputeHeatRanks(heatId);
+    save();
+    return { ok: true };
   }
 
   async function upsertHeatResult({ heatId, participantId, rawValue, status, notes }) {
@@ -1939,6 +1983,7 @@ window.UtsavStore = (function () {
       }
       res.rawValue = cleanRaw;
       res.numericValue = numVal;
+      res.tieBreakOrder = 0;
       res.status = status || 'completed';
       res.updatedAt = nowIso;
     } else {
@@ -1965,6 +2010,134 @@ window.UtsavStore = (function () {
     recomputeHeatRanks(heatId);
     save();
     return res;
+  }
+
+  async function upsertHeatResultsBatch(heatId, entries = []) {
+    const s = getState();
+    const heat = s.heats.find(h => h.id === heatId);
+    if (!heat || !Array.isArray(entries) || entries.length === 0) return { ok: true, count: 0 };
+    const nowIso = new Date().toISOString();
+
+    const parseNum = (raw) => {
+      const clean = String(raw || '').trim();
+      const numMatch = clean.match(/^\s*(-?\d+(?:\.\d+)?)/);
+      const val = clean !== '' && !isNaN(Number(clean))
+        ? Number(clean)
+        : (numMatch ? Number(numMatch[1]) : null);
+      return { clean, val };
+    };
+
+    if (!isDemoMode()) {
+      const sb = window.UtsavSupabase;
+      const ops = entries.map(ent => {
+        const laneObj = heat.lanes.find(l => l.participantId === ent.participantId);
+        const { clean, val } = parseNum(ent.rawValue);
+        const existing = s.results.find(r => r.heatId === heatId && r.participantId === ent.participantId);
+        if (existing) {
+          return sb.update('results', `id=eq.${encodeURIComponent(existing.id)}&festival_id=eq.${encodeURIComponent(heat.festivalId)}`, {
+            raw_value: clean,
+            numeric_value: val,
+            status: ent.status || 'completed',
+            notes: ent.notes || null
+          });
+        }
+        return sb.insert('results', {
+          festival_id: heat.festivalId,
+          heat_participant_id: laneObj?.heatParticipantId,
+          heat_id: heat.id,
+          phase_id: heat.phaseId,
+          category_id: heat.categoryId,
+          competition_id: heat.competitionId,
+          participant_id: ent.participantId,
+          raw_value: clean,
+          numeric_value: val,
+          status: ent.status || 'completed',
+          is_draft: true
+        });
+      });
+
+      const resList = await Promise.all(ops);
+      const firstErr = resList.find(r => !r.ok);
+      if (firstErr) return { ok: false, error: firstErr.error };
+
+      await loadFestivalDataFromSupabase(heat.festivalId);
+      const prevRanks = new Map(
+        getState().results
+          .filter(r => r.heatId === heatId)
+          .map(r => [r.id, { rank: r.rank ?? null, isTied: Boolean(r.isTied) }])
+      );
+      recomputeHeatRanks(heatId);
+      const changed = getState().results.filter(r => {
+        if (r.heatId !== heatId) return false;
+        const prev = prevRanks.get(r.id);
+        return !prev || prev.rank !== (r.rank ?? null) || prev.isTied !== Boolean(r.isTied);
+      });
+      if (changed.length > 0) {
+        await Promise.all(changed.map(r =>
+          sb.update('results', `id=eq.${encodeURIComponent(r.id)}&festival_id=eq.${encodeURIComponent(heat.festivalId)}`, {
+            rank: r.rank ?? null,
+            is_tied: Boolean(r.isTied)
+          })
+        ));
+      }
+      return { ok: true, count: entries.length };
+    }
+
+    for (const ent of entries) {
+      const laneObj = heat.lanes.find(l => l.participantId === ent.participantId);
+      const lane = laneObj ? laneObj.lane : 1;
+      const { clean, val } = parseNum(ent.rawValue);
+      const st = ent.status || 'completed';
+      let res = s.results.find(r => r.heatId === heatId && r.participantId === ent.participantId);
+      if (res) {
+        if (res.rawValue !== clean || res.status !== st) {
+          const part = s.participants.find(p => p.id === ent.participantId);
+          const comp = s.competitions.find(c => c.id === heat.competitionId);
+          s.resultHistory.unshift({
+            id: window.UtsavHelpers.generateId('rh'),
+            festivalId: heat.festivalId,
+            resultId: res.id,
+            participantName: part ? part.name : ent.participantId,
+            competitionName: comp ? comp.name : '',
+            oldValue: res.rawValue || '—',
+            newValue: clean || st.toUpperCase(),
+            oldRank: res.rank,
+            newRank: res.rank,
+            reason: ent.notes || 'Batch result entry update',
+            actor: s.currentUser?.name || 'Controller',
+            timestamp: nowIso
+          });
+        }
+        res.rawValue = clean;
+        res.numericValue = val;
+        res.tieBreakOrder = 0;
+        res.status = st;
+        res.updatedAt = nowIso;
+      } else {
+        s.results.push({
+          id: window.UtsavHelpers.generateId('res'),
+          festivalId: heat.festivalId,
+          competitionId: heat.competitionId,
+          categoryId: heat.categoryId,
+          phaseId: heat.phaseId,
+          heatId: heat.id,
+          participantId: ent.participantId,
+          lane,
+          rawValue: clean,
+          numericValue: val,
+          tieBreakOrder: 0,
+          status: st,
+          rank: null,
+          isTied: false,
+          workflowState: 'draft',
+          updatedAt: nowIso
+        });
+      }
+    }
+
+    recomputeHeatRanks(heatId);
+    save();
+    return { ok: true, count: entries.length };
   }
 
   async function transitionHeatResultsWorkflow(heatId, targetState) {
@@ -2127,6 +2300,8 @@ window.UtsavStore = (function () {
     autoGenerateHeats,
     moveParticipantToHeat,
     upsertHeatResult,
+    upsertHeatResultsBatch,
+    resolveHeatTieBreak,
     transitionHeatResultsWorkflow,
     transitionPayment,
     markNotificationsRead

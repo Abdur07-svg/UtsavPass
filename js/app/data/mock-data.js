@@ -1,5 +1,39 @@
 window.UtsavMockData = (function () {
   function createInitialState() {
+    const marbleNames = [
+      'Subhamoy Patra', 'Aniket Bose', 'Rituparna Roy', 'Debolina Saha', 'Soumya Chatterjee',
+      'Niladri Naskar', 'Poulomi Mondal', 'Arghya Sen', 'Srijita Das', 'Tathagata Ghosh',
+      'Koushik Halder', 'Debarati Paul', 'Sayanika Sarkar', 'Avik Biswas', 'Piyali Banerjee',
+      'Soham Dutta', 'Rupsa Karmakar', 'Anirudh Jana', 'Shreya Mahato', 'Pratyush Bag',
+      'Monisha Bera', 'Saptarshi Maity', 'Oindrila Khan', 'Sumanth Pramanik', 'Trisha Shaw',
+      'Bikash Dolui', 'Madhurima Samanta', 'Arnab Hazra', 'Nandini Garai', 'Supratim Pal',
+      'Ishita Kundu', 'Dipanjan Manna', 'Koyel Chakraborty', 'Ritam Majumdar', 'Sraboni Patra',
+      'Joydeep Santra', 'Sweta Adhikari', 'Abhishek Dey', 'Tania Laha', 'Mainak Barman'
+    ];
+    const marbleParts = marbleNames.map((nm, idx) => ({
+      id: `part_m${idx + 1}`,
+      festivalId: 'fest_2026',
+      bibNumber: `UP-${2001 + idx}`,
+      name: nm,
+      ageCategory: 'Open Category (14–60 Years)',
+      age: 16 + (idx % 20),
+      gender: idx % 2 === 0 ? 'male' : 'female',
+      phone: '',
+      village: idx % 2 === 0 ? 'Sonarpur' : 'Rajpur'
+    }));
+    const marbleRegs = marbleParts.map((pt, idx) => ({
+      id: `reg_m${idx + 1}`,
+      regNumber: `REG-2026-${1201 + idx}`,
+      festivalId: 'fest_2026',
+      participantId: pt.id,
+      competitionId: 'comp_marble',
+      categoryId: 'cat_marble_open',
+      operatorId: idx % 2 === 0 ? 'op_1' : 'op_2',
+      registeredAt: `2026-03-14T10:${String(idx % 60).padStart(2, '0')}:00`,
+      feeSnapshot: 0,
+      paymentStatus: 'not_required'
+    }));
+
     return {
       activeFestivalId: 'fest_2026',
       currentUser: {
@@ -179,6 +213,27 @@ window.UtsavMockData = (function () {
           venueSpot: 'East Stage Lawn',
           description: 'Classic musical chair elimination rounds.'
         },
+        {
+          id: 'comp_marble',
+          festivalId: 'fest_2026',
+          code: 'COMP-MARBLE',
+          name: 'Marble Picking (মার্বেল তোলা)',
+          group: 'Fun & Sports',
+          status: 'active',
+          isPaid: false,
+          feeAmount: 0,
+          capacity: 60,
+          minAge: 5,
+          maxAge: 65,
+          genderRule: 'all',
+          resultUnit: 'count',
+          rankingOrder: 'desc',
+          openDate: '2026-02-20',
+          closeDate: '2026-03-15',
+          scheduleTime: '01:00 PM',
+          venueSpot: 'Central Lawn',
+          description: 'Count-based marble picking event with 40 demo players.'
+        },
 
         {
           id: 'comp_2025_200m',
@@ -241,6 +296,7 @@ window.UtsavMockData = (function () {
         { id: 'cat_crk_open', festivalId: 'fest_2026', competitionId: 'comp_cricket', name: 'Men Open (13–35 Years)', minAge: 13, maxAge: 35, gender: 'male', capacity: 32 },
 
         { id: 'cat_mc_women', festivalId: 'fest_2026', competitionId: 'comp_musical', name: 'Women & Girls (8–45 Years)', minAge: 8, maxAge: 45, gender: 'female', capacity: 45 },
+        { id: 'cat_marble_open', festivalId: 'fest_2026', competitionId: 'comp_marble', name: 'Open All (5–65 Years)', minAge: 5, maxAge: 65, gender: 'all', capacity: 60 },
 
         { id: 'cat_25_200_open', festivalId: 'fest_2025', competitionId: 'comp_2025_200m', name: 'Youth Open (12–22 Years)', minAge: 12, maxAge: 22, gender: 'all', capacity: 40 },
         { id: 'cat_25_hari_open', festivalId: 'fest_2025', competitionId: 'comp_2025_hari', name: 'Open Adults (14–60 Years)', minAge: 14, maxAge: 60, gender: 'all', capacity: 50 }
@@ -310,7 +366,8 @@ window.UtsavMockData = (function () {
 
         { id: 'part_25_1', festivalId: 'fest_2025', bibNumber: 'SH-201', name: 'Ritwik Bose', ageCategory: 'Youth Open (12–22 Years)', age: 17, gender: 'male', phone: '+91 98310 55401', village: 'Baruipur' },
         { id: 'part_25_2', festivalId: 'fest_2025', bibNumber: 'SH-202', name: 'Sneha Adhikary', ageCategory: 'Youth Open (12–22 Years)', age: 16, gender: 'female', phone: '+91 98310 55402', village: 'Baruipur' },
-        { id: 'part_25_3', festivalId: 'fest_2025', bibNumber: 'SH-203', name: 'Kunal Sardar', ageCategory: 'Open Adults (14–60 Years)', age: 17, gender: 'male', phone: '+91 98310 55403', village: 'Champahati' }
+        { id: 'part_25_3', festivalId: 'fest_2025', bibNumber: 'SH-203', name: 'Kunal Sardar', ageCategory: 'Open Adults (14–60 Years)', age: 17, gender: 'male', phone: '+91 98310 55403', village: 'Champahati' },
+        ...marbleParts
       ],
       registrations: [
 
@@ -337,7 +394,8 @@ window.UtsavMockData = (function () {
 
         { id: 'reg_25_1', regNumber: 'REG-2025-0011', festivalId: 'fest_2025', participantId: 'part_25_1', competitionId: 'comp_2025_200m', categoryId: 'cat_25_200_open', operatorId: 'op_4', registeredAt: '2025-10-10T10:00:00', feeSnapshot: 0, paymentStatus: 'not_required' },
         { id: 'reg_25_2', regNumber: 'REG-2025-0012', festivalId: 'fest_2025', participantId: 'part_25_2', competitionId: 'comp_2025_200m', categoryId: 'cat_25_200_open', operatorId: 'op_4', registeredAt: '2025-10-10T10:20:00', feeSnapshot: 0, paymentStatus: 'not_required' },
-        { id: 'reg_25_3', regNumber: 'REG-2025-0013', festivalId: 'fest_2025', participantId: 'part_25_3', competitionId: 'comp_2025_hari', categoryId: 'cat_25_hari_open', operatorId: 'op_4', registeredAt: '2025-10-11T11:00:00', feeSnapshot: 40, paymentStatus: 'paid' }
+        { id: 'reg_25_3', regNumber: 'REG-2025-0013', festivalId: 'fest_2025', participantId: 'part_25_3', competitionId: 'comp_2025_hari', categoryId: 'cat_25_hari_open', operatorId: 'op_4', registeredAt: '2025-10-11T11:00:00', feeSnapshot: 40, paymentStatus: 'paid' },
+        ...marbleRegs
       ],
       phases: [
         { id: 'ph_100_b_1', festivalId: 'fest_2026', competitionId: 'comp_100m', categoryId: 'cat_100_b9_12', phaseNumber: 1, name: 'Phase 1 — Heats', status: 'completed', qualifiersCount: 3 },
