@@ -15,6 +15,7 @@ window.UtsavPages.heats = (function () {
     const parts = window.UtsavStore.getParticipants(fest.id);
     const regs = window.UtsavStore.getRegistrations(fest.id);
     const results = window.UtsavStore.getResults(fest.id);
+    const attemptMeta = window.UtsavStore.getAttemptMetaMap(fest.id);
 
     if (!sel.competitionId || !comps.some(c => c.id === sel.competitionId)) {
       sel.competitionId = comps[0]?.id || null;
@@ -117,7 +118,7 @@ window.UtsavPages.heats = (function () {
         </div>
       ` : `
         <div class="heats-grid desktop-only-block" style="display:grid;">
-          ${phaseHeats.map(h => renderHeatCard(h, parts, results, qualifiersLimit, phaseHeats.length > 1)).join('')}
+          ${phaseHeats.map(h => renderHeatCard(h, parts, results, qualifiersLimit, phaseHeats.length > 1, attemptMeta)).join('')}
         </div>
 
         <div class="mobile-only-block">
@@ -128,7 +129,7 @@ window.UtsavPages.heats = (function () {
               </button>
             `).join('')}
           </div>
-          ${mobileActiveHeat ? renderHeatCard(mobileActiveHeat, parts, results, qualifiersLimit, phaseHeats.length > 1) : ''}
+          ${mobileActiveHeat ? renderHeatCard(mobileActiveHeat, parts, results, qualifiersLimit, phaseHeats.length > 1, attemptMeta) : ''}
         </div>
       `}
     `;
@@ -198,7 +199,7 @@ window.UtsavPages.heats = (function () {
     });
   }
 
-  function renderHeatCard(h, parts, results, qualifiersLimit, canMove) {
+  function renderHeatCard(h, parts, results, qualifiersLimit, canMove, attemptMeta = null) {
     return `
       <div class="heat-card">
         <div class="heat-card-header">
@@ -213,16 +214,18 @@ window.UtsavPages.heats = (function () {
             const p = parts.find(x => x.id === l.participantId);
             const r = results.find(res => res.heatId === h.id && res.participantId === l.participantId);
             const isQual = r && r.rank !== null && r.rank <= qualifiersLimit;
+            const meta = attemptMeta ? attemptMeta.get(l.participantId, h.competitionId) : null;
             return `
               <div class="heat-lane-row ${isQual ? 'qualified' : ''}">
                 <div style="display:flex; align-items:center; gap:10px; min-width:0;">
                   <span class="lane-pill">${l.lane}</span>
                   <div style="min-width:0;">
                     <div style="font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p ? p.name : 'Unknown')}</div>
-                    <div style="font-size:0.75rem; color:var(--text-muted);" class="mono">${escapeHtml(p ? p.bibNumber : '')}${r && r.rank ? ` · Rank #${r.rank}` : ''}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);" class="mono">${escapeHtml(p ? p.bibNumber : '')}${r && r.rank ? ` · Rank #${r.rank}` : ''}${meta && meta.totalAttempts > 1 ? ` · Attempt #${meta.attemptNumber}/${meta.totalAttempts}` : ''}</div>
                   </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                  ${meta && meta.totalAttempts > 1 ? `<span class="badge ${meta.remainingCount === 0 ? 'badge-success' : 'badge-accent'}" style="font-size:0.7rem;">${meta.playedCount}/${meta.totalAttempts} · ${meta.remainingCount} left</span>` : ''}
                   ${isQual ? `<span class="badge badge-success">Q</span>` : ''}
                   ${canMove ? `<button type="button" class="btn btn-sm btn-secondary" data-move-part="${l.participantId}" data-from-heat="${h.id}">Move</button>` : ''}
                 </div>

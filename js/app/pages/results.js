@@ -12,6 +12,7 @@ window.UtsavPages.results = (function () {
     activeTab: 'entry',
     mobileFocusMode: false,
     sortByRank: false,
+    searchQuery: '',
     focusIdx: 0,
     unsavedBuffer: {}
   };
@@ -25,6 +26,7 @@ window.UtsavPages.results = (function () {
     const parts = window.UtsavStore.getParticipants(fest.id);
     const allResults = window.UtsavStore.getResults(fest.id);
     const history = window.UtsavStore.getResultHistory(fest.id);
+    const attemptMeta = window.UtsavStore.getAttemptMetaMap(fest.id);
 
     if (!sel.competitionId || !comps.some(c => c.id === sel.competitionId)) {
       sel.competitionId = comps[0]?.id || null;
@@ -56,7 +58,9 @@ window.UtsavPages.results = (function () {
       : comp?.resultUnit === 'distance_meters' ? 'Meters (m)'
       : comp?.resultUnit === 'points_marks' ? 'Points'
       : comp?.resultUnit === 'count' ? 'Count'
+      : comp?.resultUnit === 'yes_no' ? 'Yes / No'
       : 'Rank';
+    const isYesNo = comp?.resultUnit === 'yes_no';
 
     const unsavedCount = activeHeat
       ? activeHeat.lanes.filter(l => Boolean(sel.unsavedBuffer[`${activeHeat.id}_${l.participantId}`])).length
@@ -77,6 +81,14 @@ window.UtsavPages.results = (function () {
             })
           : activeHeat.lanes)
       : [];
+
+    const filteredLanes = sel.searchQuery.trim()
+      ? orderedLanes.filter(l => {
+          const p = parts.find(x => x.id === l.participantId);
+          const q = sel.searchQuery.trim().toLowerCase();
+          return (p?.name || '').toLowerCase().includes(q) || (p?.bibNumber || '').toLowerCase().includes(q);
+        })
+      : orderedLanes;
 
     container.innerHTML = `
       <div class="page-header">
@@ -185,10 +197,14 @@ window.UtsavPages.results = (function () {
           <div class="card has-sticky-action-bar">
             <div class="card-header" style="padding:12px 16px; flex-wrap:wrap; gap:10px;">
               <div>
-                <h3 class="card-title">${escapeHtml(activeHeat.name)} · ${activeHeat.lanes.length} Athletes</h3>
-                <p class="card-subtitle">Measuring ${unitLabel} (${comp?.rankingOrder === 'asc' ? 'Lowest Wins' : 'Highest Wins'}) · Press Enter for next row</p>
+                <h3 class="card-title">${escapeHtml(activeHeat.name)} · ${filteredLanes.length}${filteredLanes.length !== activeHeat.lanes.length ? `/${activeHeat.lanes.length}` : ''} Athletes</h3>
+                <p class="card-subtitle">Measuring ${unitLabel} (${isYesNo ? 'Yes Wins' : (comp?.rankingOrder === 'asc' ? 'Lowest Wins' : 'Highest Wins')}) · ${isYesNo ? 'Tap Yes / No then Save All' : 'Press Enter for next row'}</p>
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div class="input-icon-wrap" style="min-width:190px;">
+                  ${icon('search')}
+                  <input type="text" id="res-search" class="form-control" style="height:32px; font-size:0.8125rem;" placeholder="Filter player or Bib #..." value="${escapeHtml(sel.searchQuery)}">
+                </div>
                 <button type="button" class="btn btn-sm ${sel.sortByRank ? 'btn-primary' : 'btn-secondary'}" id="btn-toggle-sort">
                   ${sel.sortByRank ? 'Sorted: Top Ranks' : 'Sort: Top Ranks'}
                 </button>
@@ -217,23 +233,33 @@ window.UtsavPages.results = (function () {
                   </tr>
                 </thead>
                 <tbody>
-                  ${orderedLanes.map(l => {
+                  ${filteredLanes.map(l => {
                     const p = parts.find(x => x.id === l.participantId);
                     const r = heatResults.find(res => res.participantId === l.participantId);
                     const buf = sel.unsavedBuffer[`${activeHeat.id}_${l.participantId}`];
                     const curVal = buf ? buf.rawValue : (r?.rawValue || '');
                     const st = buf ? buf.status : (r?.status || 'completed');
                     const rankClass = r?.rank === 1 ? 'rank-1' : r?.rank === 2 ? 'rank-2' : r?.rank === 3 ? 'rank-3' : 'rank-other';
+                    const meta = attemptMeta.get(l.participantId, sel.competitionId);
                     return `
                       <tr>
                         <td class="tabular-nums">Lane ${l.lane}</td>
                         <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p?.bibNumber || '—')}</td>
                         <td>
                           <div class="cell-primary">${escapeHtml(p?.name || '—')}</div>
-                          <div class="cell-sub">${p?.age || ''} yrs · ${escapeHtml(p?.gender || '')}</div>
+                          <div class="cell-sub">${p?.ageCategory ? escapeHtml(p.ageCategory) : `${p?.age || ''} yrs`} · ${escapeHtml(p?.gender || '')}</div>
+                          ${meta && meta.totalAttempts > 1 ? `<div style="margin-top:3px;"><span class="badge ${meta.remainingCount === 0 ? 'badge-success' : 'badge-accent'}" style="font-size:0.7rem;">Attempt #${meta.attemptNumber}/${meta.totalAttempts} · ${meta.playedCount} played · ${meta.remainingCount} left</span></div>` : ''}
                         </td>
                         <td>
-                          <input type="text" inputmode="${comp?.resultUnit === 'count' ? 'numeric' : 'decimal'}" class="result-input" data-desk-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="${comp?.resultUnit === 'count' ? '0' : '0.00'}" ${st !== 'completed' ? 'disabled' : ''}>
+                          ${isYesNo ? `
+                            <div style="display:inline-flex; gap:6px;">
+                              <input type="hidden" data-desk-val="${l.participantId}" value="${escapeHtml(curVal)}">
+                              <button type="button" class="btn btn-sm ${String(curVal || '').toLowerCase() === 'yes' ? 'btn-success' : 'btn-secondary'}" data-yn-pick="${l.participantId}" data-yn-val="Yes" ${st !== 'completed' ? 'disabled' : ''}>Yes</button>
+                              <button type="button" class="btn btn-sm ${String(curVal || '').toLowerCase() === 'no' ? 'btn-danger-outline' : 'btn-secondary'}" data-yn-pick="${l.participantId}" data-yn-val="No" ${st !== 'completed' ? 'disabled' : ''}>No</button>
+                            </div>
+                          ` : `
+                            <input type="text" inputmode="${comp?.resultUnit === 'count' ? 'numeric' : 'decimal'}" class="result-input" data-desk-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="${comp?.resultUnit === 'count' ? '0' : '0.00'}" ${st !== 'completed' ? 'disabled' : ''}>
+                          `}
                         </td>
                         <td>
                           <select class="form-select" style="height:34px; width:136px; font-size:0.8125rem;" data-desk-status="${l.participantId}">
@@ -249,7 +275,7 @@ window.UtsavPages.results = (function () {
                               <span class="rank-medal ${rankClass}">#${r.rank}</span>
                               ${r.isTied ? `<span class="badge badge-warning">Tie</span><button type="button" class="btn btn-sm btn-secondary" data-break-tie-rank="${r.rank}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Break Tie</button>` : (r.tieBreakOrder > 0 ? `<button type="button" class="btn btn-sm btn-secondary" data-edit-tb-val="${escapeHtml(String(r.numericValue ?? r.rawValue))}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Edit TB</button>` : '')}
                             </div>
-                          ` : st !== 'completed' ? statusBadge(st) : '<span style="color:var(--text-muted);">—</span>'}
+                          ` : st !== 'completed' ? statusBadge(st) : (isYesNo && String(r?.rawValue || '').toLowerCase() === 'no' ? '<span class="badge badge-danger">No</span>' : '<span style="color:var(--text-muted);">—</span>')}
                         </td>
                         <td style="text-align:right;">
                           <button type="button" class="btn btn-sm ${buf ? 'btn-primary' : 'btn-secondary'}" data-save-row="${l.participantId}">${buf ? 'Save *' : 'Update'}</button>
@@ -262,7 +288,7 @@ window.UtsavPages.results = (function () {
             </div>
 
             <div class="mobile-only-block" id="mobile-result-area">
-              ${sel.mobileFocusMode ? renderMobileFocusEditor(activeHeat, parts, heatResults, unitLabel) : renderMobileResultList(activeHeat, parts, heatResults, orderedLanes)}
+              ${sel.mobileFocusMode ? renderMobileFocusEditor(activeHeat, parts, heatResults, unitLabel, attemptMeta, isYesNo) : renderMobileResultList(activeHeat, parts, heatResults, filteredLanes, attemptMeta, isYesNo)}
             </div>
 
             <div class="card-footer desktop-only-block">
@@ -286,7 +312,7 @@ window.UtsavPages.results = (function () {
     bindEvents(container, activeHeat, heatResults, parts, comp, heatWorkflow);
   }
 
-  function renderMobileResultList(heat, parts, heatResults, lanesOverride = null) {
+  function renderMobileResultList(heat, parts, heatResults, lanesOverride = null, attemptMeta = null, isYesNo = false) {
     const listLanes = lanesOverride || heat.lanes;
     return listLanes.map(l => {
       const p = parts.find(x => x.id === l.participantId);
@@ -296,6 +322,7 @@ window.UtsavPages.results = (function () {
       const st = buf ? buf.status : (r?.status || 'completed');
       const isUnsaved = Boolean(buf);
       const rankClass = r?.rank === 1 ? 'rank-1' : r?.rank === 2 ? 'rank-2' : r?.rank === 3 ? 'rank-3' : 'rank-other';
+      const meta = attemptMeta ? attemptMeta.get(l.participantId, heat.competitionId) : null;
 
       return `
         <div class="mobile-result-card">
@@ -305,6 +332,7 @@ window.UtsavPages.results = (function () {
               <div style="min-width:0;">
                 <div class="cell-primary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p?.name || '—')}</div>
                 <div class="cell-sub mono">${escapeHtml(p?.bibNumber || '')} · <span class="save-dot ${isUnsaved ? 'unsaved' : ''}">${isUnsaved ? 'Unsaved' : 'Saved'}</span></div>
+                ${meta && meta.totalAttempts > 1 ? `<div style="margin-top:3px;"><span class="badge ${meta.remainingCount === 0 ? 'badge-success' : 'badge-accent'}" style="font-size:0.68rem;">Attempt #${meta.attemptNumber}/${meta.totalAttempts} · ${meta.playedCount} played · ${meta.remainingCount} left</span></div>` : ''}
               </div>
             </div>
             ${r?.rank ? `
@@ -312,10 +340,18 @@ window.UtsavPages.results = (function () {
                 <span class="rank-medal ${rankClass}">#${r.rank}${r.isTied ? 'T' : ''}</span>
                 ${r.isTied ? `<button type="button" class="btn btn-sm btn-secondary" data-break-tie-rank="${r.rank}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Break Tie</button>` : (r.tieBreakOrder > 0 ? `<button type="button" class="btn btn-sm btn-secondary" data-edit-tb-val="${escapeHtml(String(r.numericValue ?? r.rawValue))}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Edit TB</button>` : '')}
               </div>
-            ` : st !== 'completed' ? statusBadge(st) : ''}
+            ` : st !== 'completed' ? statusBadge(st) : (isYesNo && String(r?.rawValue || '').toLowerCase() === 'no' ? '<span class="badge badge-danger">No</span>' : '')}
           </div>
           <div class="mobile-result-controls">
-            <input type="text" inputmode="decimal" class="result-input" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="Enter score / time" ${st !== 'completed' ? 'disabled' : ''}>
+            ${isYesNo ? `
+              <div style="display:inline-flex; gap:6px;">
+                <input type="hidden" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}">
+                <button type="button" class="btn btn-sm ${String(curVal || '').toLowerCase() === 'yes' ? 'btn-success' : 'btn-secondary'}" style="flex:1; height:44px;" data-yn-pick="${l.participantId}" data-yn-val="Yes" ${st !== 'completed' ? 'disabled' : ''}>Yes</button>
+                <button type="button" class="btn btn-sm ${String(curVal || '').toLowerCase() === 'no' ? 'btn-danger-outline' : 'btn-secondary'}" style="flex:1; height:44px;" data-yn-pick="${l.participantId}" data-yn-val="No" ${st !== 'completed' ? 'disabled' : ''}>No</button>
+              </div>
+            ` : `
+              <input type="text" inputmode="decimal" class="result-input" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="Enter score / time" ${st !== 'completed' ? 'disabled' : ''}>
+            `}
             <select class="form-select" data-mob-status="${l.participantId}" style="height:44px;">
               <option value="completed" ${st === 'completed' ? 'selected' : ''}>Completed</option>
               <option value="dns" ${st === 'dns' ? 'selected' : ''}>DNS</option>
@@ -328,7 +364,7 @@ window.UtsavPages.results = (function () {
     }).join('');
   }
 
-  function renderMobileFocusEditor(heat, parts, heatResults, unitLabel) {
+  function renderMobileFocusEditor(heat, parts, heatResults, unitLabel, attemptMeta = null, isYesNo = false) {
     if (heat.lanes.length === 0) return '';
     if (sel.focusIdx >= heat.lanes.length) sel.focusIdx = 0;
     const l = heat.lanes[sel.focusIdx];
@@ -337,6 +373,7 @@ window.UtsavPages.results = (function () {
     const buf = sel.unsavedBuffer[`${heat.id}_${l.participantId}`];
     const curVal = buf ? buf.rawValue : (r?.rawValue || '');
     const st = buf ? buf.status : (r?.status || 'completed');
+    const meta = attemptMeta ? attemptMeta.get(l.participantId, heat.competitionId) : null;
 
     return `
       <div style="padding:16px;">
@@ -347,11 +384,20 @@ window.UtsavPages.results = (function () {
         <div style="padding:14px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle); margin-bottom:14px;">
           <div style="font-size:1.05rem; font-weight:600;">${escapeHtml(p?.name || '—')}</div>
           <div style="font-size:0.8125rem; color:var(--text-secondary);">Lane ${l.lane} · <span class="mono">${escapeHtml(p?.bibNumber || '')}</span> · ${r?.rank ? `Current Rank #${r.rank}` : 'Unranked'}</div>
+          ${meta && meta.totalAttempts > 1 ? `<div style="margin-top:6px;"><span class="badge ${meta.remainingCount === 0 ? 'badge-success' : 'badge-accent'}">Attempt #${meta.attemptNumber}/${meta.totalAttempts} · ${meta.playedCount} played · ${meta.remainingCount} left</span></div>` : ''}
         </div>
         <div class="form-grid" style="margin-bottom:14px;">
           <div class="form-group">
             <label class="form-label">Result (${unitLabel})</label>
-            <input type="text" inputmode="decimal" class="result-input" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="0.00" ${st !== 'completed' ? 'disabled' : ''}>
+            ${isYesNo ? `
+              <div style="display:flex; gap:8px;">
+                <input type="hidden" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}">
+                <button type="button" class="btn ${String(curVal || '').toLowerCase() === 'yes' ? 'btn-success' : 'btn-secondary'}" style="flex:1;" data-yn-pick="${l.participantId}" data-yn-val="Yes" ${st !== 'completed' ? 'disabled' : ''}>Yes</button>
+                <button type="button" class="btn ${String(curVal || '').toLowerCase() === 'no' ? 'btn-danger-outline' : 'btn-secondary'}" style="flex:1;" data-yn-pick="${l.participantId}" data-yn-val="No" ${st !== 'completed' ? 'disabled' : ''}>No</button>
+              </div>
+            ` : `
+              <input type="text" inputmode="decimal" class="result-input" data-mob-val="${l.participantId}" value="${escapeHtml(curVal)}" placeholder="0.00" ${st !== 'completed' ? 'disabled' : ''}>
+            `}
           </div>
           <div class="form-group">
             <label class="form-label">Status</label>
@@ -392,6 +438,13 @@ window.UtsavPages.results = (function () {
       render(container);
     });
 
+    container.querySelector('#res-search')?.addEventListener('input', (e) => {
+      sel.searchQuery = e.target.value;
+      render(container);
+      const inp = container.querySelector('#res-search');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    });
+
     container.querySelector('#btn-toggle-sort')?.addEventListener('click', () => {
       sel.sortByRank = !sel.sortByRank;
       render(container);
@@ -428,6 +481,16 @@ window.UtsavPages.results = (function () {
         const pid = inp.dataset.deskVal || inp.dataset.mobVal;
         const stEl = container.querySelector(`[data-desk-status="${pid}"]`) || container.querySelector(`[data-mob-status="${pid}"]`);
         bufferChange(pid, inp.value, stEl ? stEl.value : 'completed');
+      });
+    });
+
+    container.querySelectorAll('[data-yn-pick]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.ynPick;
+        const val = btn.dataset.ynVal;
+        const stEl = container.querySelector(`[data-desk-status="${pid}"]`) || container.querySelector(`[data-mob-status="${pid}"]`);
+        bufferChange(pid, val, stEl ? stEl.value : 'completed');
+        render(container);
       });
     });
 
@@ -477,13 +540,16 @@ window.UtsavPages.results = (function () {
     container.querySelectorAll('[data-save-row]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const pid = btn.dataset.saveRow;
+        const buf = sel.unsavedBuffer[`${activeHeat.id}_${pid}`];
         const valEl = container.querySelector(`[data-desk-val="${pid}"]`);
         const stEl = container.querySelector(`[data-desk-status="${pid}"]`);
+        const curStatus = stEl ? stEl.value : (buf ? buf.status : 'completed');
+        const curRaw = buf ? buf.rawValue : (valEl ? valEl.value : '');
         const res = await window.UtsavStore.upsertHeatResult({
           heatId: activeHeat.id,
           participantId: pid,
-          rawValue: stEl.value === 'completed' ? valEl.value : '',
-          status: stEl.value
+          rawValue: curStatus === 'completed' ? curRaw : '',
+          status: curStatus
         });
         if (res && res.ok === false) { toast('Error', res.error, 'danger'); return; }
         delete sel.unsavedBuffer[`${activeHeat.id}_${pid}`];

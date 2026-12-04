@@ -11,6 +11,7 @@ window.UtsavPages.participants = (function () {
     const allParts = window.UtsavStore.getParticipants(fest.id);
     const regs = window.UtsavStore.getRegistrations(fest.id);
     const comps = window.UtsavStore.getCompetitions(fest.id);
+    const attemptMeta = window.UtsavStore.getAttemptMetaMap(fest.id);
 
     let filtered = allParts.filter(p => {
       if (state.search) {
@@ -72,7 +73,16 @@ window.UtsavPages.participants = (function () {
               <tbody>
                 ${paged.map(p => {
                   const pRegs = regs.filter(r => r.participantId === p.id);
-                  const regCompNames = pRegs.map(r => comps.find(c => c.id === r.competitionId)?.name).filter(Boolean);
+                  const regBadgesHtml = pRegs.map(r => {
+                    const compObj = comps.find(c => c.id === r.competitionId);
+                    if (!compObj) return '';
+                    const meta = attemptMeta.byRegId.get(r.id);
+                    const multiTxt = meta && meta.totalAttempts > 1
+                      ? ` · #${meta.attemptNumber}/${meta.totalAttempts} (${meta.playedCount} played, ${meta.remainingCount} left)`
+                      : '';
+                    const cls = meta && meta.totalAttempts > 1 ? 'badge-accent' : 'badge-neutral';
+                    return `<span class="badge ${cls}">${escapeHtml(compObj.name)}${escapeHtml(multiTxt)}</span>`;
+                  }).filter(Boolean).join('');
                   return `
                     <tr>
                       <td class="mono" style="font-weight:600; font-size:0.8125rem;">${escapeHtml(p.bibNumber)}</td>
@@ -80,7 +90,7 @@ window.UtsavPages.participants = (function () {
                       <td><div class="cell-primary">${escapeHtml(p.ageCategory || `${p.age} yrs`)}</div></td>
                       <td style="text-transform:capitalize;">${escapeHtml(p.gender)}</td>
                       <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p.phone || 'Not provided')}</td>
-                      <td><div style="display:flex; flex-wrap:wrap; gap:4px;">${regCompNames.map(n => `<span class="badge badge-neutral">${escapeHtml(n)}</span>`).join('')}</div></td>
+                      <td><div style="display:flex; flex-wrap:wrap; gap:4px;">${regBadgesHtml}</div></td>
                       <td style="text-align:right;">
                         <div class="table-actions">
                           <button type="button" class="btn btn-sm btn-secondary" data-view-part="${p.id}">Details</button>
@@ -97,12 +107,13 @@ window.UtsavPages.participants = (function () {
           <div class="mobile-cards-list">
             ${paged.map(p => {
               const pRegs = regs.filter(r => r.participantId === p.id);
+              const repeatMeta = pRegs.map(r => attemptMeta.byRegId.get(r.id)).find(m => m && m.totalAttempts > 1);
               return `
                 <div class="mobile-item-card">
                   <div class="mobile-item-top">
                     <div>
                       <div class="cell-primary">${escapeHtml(p.name)}</div>
-                      <div class="cell-sub mono">${escapeHtml(p.bibNumber)} · ${escapeHtml(p.ageCategory || `${p.age} yrs`)} · ${escapeHtml(p.gender)}</div>
+                      <div class="cell-sub mono">${escapeHtml(p.bibNumber)} · ${escapeHtml(p.ageCategory || `${p.age} yrs`)} · ${escapeHtml(p.gender)}${repeatMeta ? ` · ${repeatMeta.playedCount}/${repeatMeta.totalAttempts} played (${repeatMeta.remainingCount} left)` : ''}</div>
                     </div>
                     <span class="badge badge-accent">${pRegs.length} events</span>
                   </div>
@@ -178,6 +189,7 @@ window.UtsavPages.participants = (function () {
     const pRegs = window.UtsavStore.getRegistrations(fest.id).filter(r => r.participantId === part.id);
     const comps = window.UtsavStore.getCompetitions(fest.id);
     const cats = window.UtsavStore.getCategories(fest.id);
+    const attemptMeta = window.UtsavStore.getAttemptMetaMap(fest.id);
 
     const drawer = openDrawer({
       title: part.name,
@@ -194,9 +206,13 @@ window.UtsavPages.participants = (function () {
           ${pRegs.map(r => {
             const c = comps.find(x => x.id === r.competitionId);
             const ct = cats.find(x => x.id === r.categoryId);
+            const meta = attemptMeta.byRegId.get(r.id);
+            const attemptTxt = meta && meta.totalAttempts > 1
+              ? ` · Attempt #${meta.attemptNumber}/${meta.totalAttempts} (${meta.playedCount} played, ${meta.remainingCount} left)`
+              : '';
             return `
               <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; justify-content:space-between; align-items:center;">
-                <div><div style="font-weight:600; font-size:0.875rem;">${escapeHtml(c?.name || '—')}</div><div class="cell-sub">${escapeHtml(r.regNumber)} · ${escapeHtml(ct?.name || '')}</div></div>
+                <div><div style="font-weight:600; font-size:0.875rem;">${escapeHtml(c?.name || '—')}</div><div class="cell-sub">${escapeHtml(r.regNumber)} · ${escapeHtml(ct?.name || '')}${escapeHtml(attemptTxt)}</div></div>
                 ${statusBadge(r.paymentStatus)}
               </div>
             `;

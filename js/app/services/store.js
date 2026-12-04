@@ -983,6 +983,8 @@ window.UtsavStore = (function () {
       finalCode = candidate;
     }
 
+    const computedOrder = payload.rankingOrder || (payload.resultUnit === 'time_seconds' || payload.resultUnit === 'manual_rank' ? 'asc' : 'desc');
+
     if (!isDemoMode()) {
       const baseRow = {
         festival_id: festId,
@@ -992,7 +994,7 @@ window.UtsavStore = (function () {
         category_group: payload.group || 'General',
         gender_rule: payload.genderRule || 'all',
         result_unit: payload.resultUnit || 'time_seconds',
-        ranking_order: payload.rankingOrder || (payload.resultUnit === 'time_seconds' || payload.resultUnit === 'manual_rank' ? 'asc' : 'desc'),
+        ranking_order: computedOrder,
         is_paid: isPaid,
         fee_amount: feeAmount,
         max_participants: Number(payload.capacity || 50),
@@ -1031,7 +1033,7 @@ window.UtsavStore = (function () {
     if (payload.id) {
       const idx = s.competitions.findIndex(c => c.id === payload.id);
       if (idx !== -1) {
-        s.competitions[idx] = { ...s.competitions[idx], ...payload, code: finalCode, isPaid, feeAmount };
+        s.competitions[idx] = { ...s.competitions[idx], ...payload, rankingOrder: computedOrder, code: finalCode, isPaid, feeAmount };
         save();
         return { ok: true, competition: s.competitions[idx] };
       }
@@ -1050,7 +1052,7 @@ window.UtsavStore = (function () {
       maxAge: Number(payload.maxAge || 60),
       genderRule: payload.genderRule || 'all',
       resultUnit: payload.resultUnit || 'time_seconds',
-      rankingOrder: payload.rankingOrder || (payload.resultUnit === 'time_seconds' || payload.resultUnit === 'manual_rank' ? 'asc' : 'desc'),
+      rankingOrder: computedOrder,
       openDate: payload.openDate || '',
       closeDate: payload.closeDate || '',
       scheduleTime: payload.scheduleTime || '10:00 AM',
@@ -1291,12 +1293,96 @@ window.UtsavStore = (function () {
     return { priorFreeCompIds, priorFreeCount: priorFreeCompIds.size };
   }
 
+  function getAttemptMetaMap(festId = activeFestId()) {
+    const s = getState();
+    const parts = s.participants.filter(p => p.festivalId === festId);
+    const regs = s.registrations.filter(r => r.festivalId === festId);
+    const heats = s.heats.filter(h => h.festivalId === festId);
+    const results = s.results.filter(res => res.festivalId === festId);
+    const ageCats = getAgeCategories(festId);
+
+    const partById = new Map();
+    parts.forEach(p => partById.set(p.id, p));
+
+    const heatCompById = new Map();
+    heats.forEach(h => heatCompById.set(h.id, h.competitionId));
+
+    const playedKeys = new Set();
+    results.forEach(res => {
+      const cId = res.competitionId || heatCompById.get(res.heatId);
+      if (!cId || !res.participantId) return;
+      const st = String(res.status || '').toLowerCase();
+      const hasScore = res.numericValue !== null && res.numericValue !== undefined && !isNaN(Number(res.numericValue));
+      if (hasScore || st === 'completed' || st === 'dnf' || st === 'dq' || st === 'dns') {
+        playedKeys.add(`${res.participantId}|${cId}`);
+      }
+    });
+
+    const groups = new Map();
+    regs.forEach(r => {
+      const pt = partById.get(r.participantId);
+      if (!pt) return;
+      const normName = String(pt.name || '').trim().toLowerCase();
+      const acId = pt.ageCategoryId || (ageCats.find(a => a.label === pt.ageCategory)?.id || pt.ageCategory || '');
+      const gender = String(pt.gender || '').trim().toLowerCase();
+      const normPhone = String(pt.phone || '').replace(/\D/g, '');
+      const gKey = `${normName}|${acId}|${gender}|${normPhone}|${r.competitionId}`;
+      if (!groups.has(gKey)) groups.set(gKey, []);
+      groups.get(gKey).push(r);
+    });
+
+    const byKey = new Map();
+    const byRegId = new Map();
+
+    groups.forEach(list => {
+      list.sort((a, b) => {
+        const ta = Date.parse(a.registeredAt || '') || 0;
+        const tb = Date.parse(b.registeredAt || '') || 0;
+        if (ta !== tb) return ta - tb;
+        const ra = String(a.regNumber || '');
+        const rb = String(b.regNumber || '');
+        if (ra !== rb) return ra.localeCompare(rb);
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
+      const totalAttempts = list.length;
+      let playedCount = 0;
+      list.forEach(r => {
+        if (playedKeys.has(`${r.participantId}|${r.competitionId}`)) playedCount++;
+      });
+      const remainingCount = Math.max(0, totalAttempts - playedCount);
+      list.forEach((r, idx) => {
+        const key = `${r.participantId}|${r.competitionId}`;
+        const meta = {
+          regId: r.id,
+          participantId: r.participantId,
+          competitionId: r.competitionId,
+          attemptNumber: idx + 1,
+          totalAttempts,
+          playedCount,
+          remainingCount,
+          isPlayed: playedKeys.has(key)
+        };
+        byKey.set(key, meta);
+        byRegId.set(r.id, meta);
+      });
+    });
+
+    return {
+      byKey,
+      byRegId,
+      get(participantId, competitionId) {
+        return byKey.get(`${participantId}|${competitionId}`) || null;
+      }
+    };
+  }
+
   async function createRegistrationBatch({
     festivalId,
     operatorId,
     rawOperatorToken = null,
     participantData,
     selectedCompetitionIds,
+    paidQuantities = {},
     paymentMethod = 'cash',
     transactionRef = '',
     confirmPaymentReceived = true,
@@ -1372,7 +1458,25 @@ window.UtsavStore = (function () {
       };
     }
 
-    const totalFee = matchedEntries.reduce((acc, m) => acc + Number(m.comp.feeAmount || 0), 0);
+    const qtyByCompId = {};
+    let maxPaidQty = 1;
+    matchedEntries.forEach(({ comp }) => {
+      const isPaidComp = Boolean(comp.isPaid) && Number(comp.feeAmount || 0) > 0;
+      const rawQ = Number((paidQuantities || {})[comp.id] || 1);
+      const q = isPaidComp && Number.isFinite(rawQ) ? Math.min(20, Math.max(1, Math.floor(rawQ))) : 1;
+      qtyByCompId[comp.id] = q;
+      if (q > maxPaidQty) maxPaidQty = q;
+    });
+
+    const roundCompLists = [selectedCompetitionIds];
+    for (let rIdx = 2; rIdx <= maxPaidQty; rIdx++) {
+      const extraIds = matchedEntries
+        .filter(({ comp }) => qtyByCompId[comp.id] >= rIdx)
+        .map(({ comp }) => comp.id);
+      if (extraIds.length > 0) roundCompLists.push(extraIds);
+    }
+
+    const totalFee = matchedEntries.reduce((acc, m) => acc + (Number(m.comp.feeAmount || 0) * qtyByCompId[m.comp.id]), 0);
     if (totalFee > 0 && confirmPaymentReceived && (paymentMethod === 'upi' || paymentMethod === 'upi_qr')) {
       const upiCheck = window.UtsavHelpers.buildUpiPaymentUri({
         upiId: fest.upiId,
@@ -1389,130 +1493,173 @@ window.UtsavStore = (function () {
       const scope = rawOperatorToken || activeOperatorToken ? 'operator' : 'controller';
       const tokenToSend = rawOperatorToken || (scope === 'operator' ? activeOperatorToken : null);
 
-      const rpcRes = await window.UtsavSupabase.rpc('create_registration_with_payment', {
-        p_festival_id: fest.id,
-        p_raw_operator_token: tokenToSend,
-        p_name: participantData.name.trim(),
-        p_gender: participantData.gender,
-        p_age_category_id: ageCatObj.id,
-        p_competition_ids: selectedCompetitionIds,
-        p_phone: phoneCheck.normalized || null,
-        p_village: (participantData.village || '').trim() || null,
-        p_payment_method: paymentMethod || 'cash',
-        p_transaction_ref: (transactionRef || '').trim() || null,
-        p_confirm_payment_received: Boolean(confirmPaymentReceived),
-        p_override_limit: Boolean(overrideLimit),
-        p_override_reason: overrideReason || null
-      }, { scope });
+      let primaryParticipant = null;
+      const allRegs = [];
+      const allBibNumbers = [];
+      let combinedFee = 0;
+      let lastPayStatus = 'not_required';
+      let lastCollectedBy = null;
+      let lastPayeeUpiId = '';
 
-      if (!rpcRes.ok || !rpcRes.data?.ok) {
-        return { ok: false, error: rpcRes.error || 'Registration failed on Supabase server.' };
+      for (let rIdx = 0; rIdx < roundCompLists.length; rIdx++) {
+        const compIdsForRound = roundCompLists[rIdx];
+        const rpcRes = await window.UtsavSupabase.rpc('create_registration_with_payment', {
+          p_festival_id: fest.id,
+          p_raw_operator_token: tokenToSend,
+          p_name: participantData.name.trim(),
+          p_gender: participantData.gender,
+          p_age_category_id: ageCatObj.id,
+          p_competition_ids: compIdsForRound,
+          p_phone: phoneCheck.normalized || null,
+          p_village: (participantData.village || '').trim() || null,
+          p_payment_method: paymentMethod || 'cash',
+          p_transaction_ref: (transactionRef || '').trim() || null,
+          p_confirm_payment_received: Boolean(confirmPaymentReceived),
+          p_override_limit: rIdx === 0 ? Boolean(overrideLimit) : false,
+          p_override_reason: rIdx === 0 ? (overrideReason || null) : null
+        }, { scope });
+
+        if (!rpcRes.ok || !rpcRes.data?.ok) {
+          if (rIdx > 0 && scope === 'controller') await loadFestivalDataFromSupabase(fest.id);
+          return {
+            ok: false,
+            error: rIdx > 0
+              ? `Created ${allRegs.length} entries, stopped on repeat #${rIdx + 1}: ${rpcRes.error || 'Server error'}`
+              : (rpcRes.error || 'Registration failed on Supabase server.')
+          };
+        }
+
+        const d = rpcRes.data;
+        if (!primaryParticipant) {
+          primaryParticipant = {
+            id: d.participant_id,
+            bibNumber: d.bib_number,
+            name: participantData.name.trim(),
+            ageCategory: ageCatObj.label,
+            gender: participantData.gender,
+            phone: phoneCheck.normalized
+          };
+        }
+        if (d.bib_number) allBibNumbers.push(d.bib_number);
+        combinedFee += Number(d.total_fee || 0);
+        lastPayStatus = d.payment_status || lastPayStatus;
+        lastCollectedBy = d.collected_by || lastCollectedBy;
+        lastPayeeUpiId = d.payee_upi_id || lastPayeeUpiId;
+
+        (d.items || []).forEach(it => {
+          allRegs.push({
+            reg: {
+              id: it.reg_competition_id,
+              regNumber: d.receipt_number,
+              feeSnapshot: Number(it.fee_amount || 0),
+              paymentStatus: it.payment_status
+            },
+            comp: getCompetitions(fest.id).find(c => c.id === it.competition_id) || { id: it.competition_id, name: it.competition_name },
+            cat: getCategories(fest.id).find(ct => ct.id === it.category_id) || { id: it.category_id, name: '' },
+            bibNumber: d.bib_number
+          });
+        });
       }
 
-      const d = rpcRes.data;
       if (scope === 'controller') {
         await loadFestivalDataFromSupabase(fest.id);
       }
 
       return {
         ok: true,
-        participant: {
-          id: d.participant_id,
-          bibNumber: d.bib_number,
-          name: participantData.name.trim(),
-          ageCategory: ageCatObj.label,
-          gender: participantData.gender,
-          phone: phoneCheck.normalized
-        },
-        registrations: (d.items || []).map(it => ({
-          reg: {
-            id: it.reg_competition_id,
-            regNumber: d.receipt_number,
-            feeSnapshot: Number(it.fee_amount || 0),
-            paymentStatus: it.payment_status
-          },
-          comp: getCompetitions(fest.id).find(c => c.id === it.competition_id) || { id: it.competition_id, name: it.competition_name },
-          cat: getCategories(fest.id).find(ct => ct.id === it.category_id) || { id: it.category_id, name: '' }
-        })),
-        totalFee: Number(d.total_fee || 0),
-        paymentStatus: d.payment_status,
-        collectedBy: d.collected_by,
-        payeeUpiId: d.payee_upi_id || ''
+        participant: primaryParticipant,
+        extraBibNumbers: allBibNumbers.slice(1),
+        registrations: allRegs,
+        totalFee: combinedFee,
+        attemptCount: allRegs.length,
+        paymentStatus: lastPayStatus,
+        collectedBy: lastCollectedBy,
+        payeeUpiId: lastPayeeUpiId
       };
     }
 
     const op = operatorId ? s.operators.find(o => o.id === operatorId && o.festivalId === fest.id) : null;
-    const nextBibNum = 1001 + s.participants.filter(p => p.festivalId === fest.id).length;
-    const participant = {
-      id: window.UtsavHelpers.generateId('part'),
-      festivalId: fest.id,
-      bibNumber: `${fest.code.slice(0, 2).toUpperCase()}-${nextBibNum}`,
-      name: participantData.name.trim(),
-      ageCategoryId: ageCatObj.id,
-      ageCategory: ageCatObj.label,
-      age: null,
-      gender: participantData.gender,
-      phone: phoneCheck.normalized,
-      village: (participantData.village || '').trim()
-    };
-    s.participants.unshift(participant);
-
     const collectorLabel = op ? `${op.name} (${op.deskCode})` : `${s.currentUser.name} (Controller)`;
     const nowIso = new Date().toISOString();
+    let primaryParticipant = null;
+    const allBibNumbers = [];
     const createdRegs = [];
-    const baseCount = s.registrations.filter(r => r.festivalId === fest.id).length;
 
-    matchedEntries.forEach(({ comp, cat }, idx) => {
-      const regNum = `REG-${fest.year}-${String(101 + baseCount + idx).padStart(4, '0')}`;
-      const payStatus = !comp.isPaid ? 'not_required' : (confirmPaymentReceived ? 'paid' : 'pending');
-      const reg = {
-        id: window.UtsavHelpers.generateId('reg'),
-        regNumber: regNum,
+    roundCompLists.forEach((compIdsForRound, rIdx) => {
+      const nextBibNum = 1001 + s.participants.filter(p => p.festivalId === fest.id).length;
+      const participant = {
+        id: window.UtsavHelpers.generateId('part'),
         festivalId: fest.id,
-        participantId: participant.id,
-        competitionId: comp.id,
-        categoryId: cat.id,
-        selectedAgeCategoryId: ageCatObj.id,
-        operatorId: op ? op.id : null,
-        registeredAt: nowIso,
-        feeSnapshot: comp.feeAmount,
-        paymentStatus: payStatus
+        bibNumber: `${fest.code.slice(0, 2).toUpperCase()}-${nextBibNum}`,
+        name: participantData.name.trim(),
+        ageCategoryId: ageCatObj.id,
+        ageCategory: ageCatObj.label,
+        age: null,
+        gender: participantData.gender,
+        phone: phoneCheck.normalized,
+        village: (participantData.village || '').trim()
       };
-      s.registrations.unshift(reg);
-      createdRegs.push({ reg, comp, cat });
+      s.participants.unshift(participant);
+      if (!primaryParticipant) primaryParticipant = participant;
+      allBibNumbers.push(participant.bibNumber);
 
-      if (comp.isPaid) {
-        const refFallback = payStatus === 'paid'
-          ? `${paymentMethod.toUpperCase()}-${regNum.slice(-4)}`
-          : `PEND-${regNum.slice(-4)}`;
-        s.payments.unshift({
-          id: window.UtsavHelpers.generateId('pay'),
+      const roundMatched = compIdsForRound
+        .map(cid => matchedEntries.find(m => m.comp.id === cid))
+        .filter(Boolean);
+
+      roundMatched.forEach(({ comp, cat }) => {
+        const baseCount = s.registrations.filter(r => r.festivalId === fest.id).length;
+        const regNum = `REG-${fest.year}-${String(101 + baseCount).padStart(4, '0')}`;
+        const payStatus = !comp.isPaid ? 'not_required' : (confirmPaymentReceived ? 'paid' : 'pending');
+        const reg = {
+          id: window.UtsavHelpers.generateId('reg'),
+          regNumber: regNum,
           festivalId: fest.id,
-          registrationId: reg.id,
-          regNumber: reg.regNumber,
           participantId: participant.id,
           competitionId: comp.id,
-          amount: comp.feeAmount,
-          method: paymentMethod || 'cash',
-          status: payStatus,
-          transactionRef: transactionRef || refFallback,
-          payeeUpiId: paymentMethod === 'upi' ? fest.upiId : '',
-          collectedBy: payStatus === 'paid' ? collectorLabel : null,
-          collectedAt: payStatus === 'paid' ? nowIso : null,
-          createdAt: nowIso,
-          notes: payStatus === 'paid'
-            ? `Collected via ${paymentMethod.replace('_', ' ')} at registration.`
-            : 'Fee not yet collected during registration.'
-        });
-      }
+          categoryId: cat.id,
+          selectedAgeCategoryId: ageCatObj.id,
+          operatorId: op ? op.id : null,
+          registeredAt: new Date(Date.now() + rIdx).toISOString(),
+          feeSnapshot: comp.feeAmount,
+          paymentStatus: payStatus
+        };
+        s.registrations.unshift(reg);
+        createdRegs.push({ reg, comp, cat, bibNumber: participant.bibNumber });
+
+        if (comp.isPaid) {
+          const refFallback = payStatus === 'paid'
+            ? `${paymentMethod.toUpperCase()}-${regNum.slice(-4)}`
+            : `PEND-${regNum.slice(-4)}`;
+          s.payments.unshift({
+            id: window.UtsavHelpers.generateId('pay'),
+            festivalId: fest.id,
+            registrationId: reg.id,
+            regNumber: reg.regNumber,
+            participantId: participant.id,
+            competitionId: comp.id,
+            amount: comp.feeAmount,
+            method: paymentMethod || 'cash',
+            status: payStatus,
+            transactionRef: transactionRef || refFallback,
+            payeeUpiId: paymentMethod === 'upi' ? fest.upiId : '',
+            collectedBy: payStatus === 'paid' ? collectorLabel : null,
+            collectedAt: payStatus === 'paid' ? nowIso : null,
+            createdAt: nowIso,
+            notes: payStatus === 'paid'
+              ? `Collected via ${paymentMethod.replace('_', ' ')} at registration.`
+              : 'Fee not yet collected during registration.'
+          });
+        }
+      });
     });
 
     s.notifications.unshift({
       id: window.UtsavHelpers.generateId('notif'),
       title: totalFee > 0 && confirmPaymentReceived
         ? `Payment Collected (${window.UtsavHelpers.formatCurrency(totalFee)})`
-        : `New Registration: ${participant.name}`,
-      desc: `${createdRegs.length} event(s) by ${collectorLabel} (${createdRegs[0].reg.regNumber}).`,
+        : `New Registration: ${primaryParticipant.name}`,
+      desc: `${createdRegs.length} entry(s) by ${collectorLabel} (${createdRegs[0].reg.regNumber}).`,
       time: 'Just now',
       unread: true,
       target: totalFee > 0 ? 'payments' : 'registrations'
@@ -1521,9 +1668,11 @@ window.UtsavStore = (function () {
     save();
     return {
       ok: true,
-      participant,
+      participant: primaryParticipant,
+      extraBibNumbers: allBibNumbers.slice(1),
       registrations: createdRegs,
       totalFee,
+      attemptCount: createdRegs.length,
       paymentStatus: totalFee === 0 ? 'not_required' : (confirmPaymentReceived ? 'paid' : 'pending'),
       collectedBy: totalFee > 0 && confirmPaymentReceived ? collectorLabel : null,
       payeeUpiId: totalFee > 0 && confirmPaymentReceived && paymentMethod === 'upi' ? fest.upiId : ''
@@ -1829,10 +1978,11 @@ window.UtsavStore = (function () {
     if (!heat) return;
     const comp = s.competitions.find(c => c.id === heat.competitionId);
     const order = comp ? comp.rankingOrder : 'asc';
+    const isYesNo = Boolean(comp && comp.resultUnit === 'yes_no');
 
     const heatResults = s.results.filter(r => r.heatId === heatId);
-    const valid = heatResults.filter(r => r.status === 'completed' && r.numericValue !== null && !isNaN(r.numericValue));
-    const invalid = heatResults.filter(r => r.status !== 'completed' || r.numericValue === null || isNaN(r.numericValue));
+    const valid = heatResults.filter(r => r.status === 'completed' && r.numericValue !== null && !isNaN(r.numericValue) && (!isYesNo || r.numericValue === 1));
+    const invalid = heatResults.filter(r => r.status !== 'completed' || r.numericValue === null || isNaN(r.numericValue) || (isYesNo && r.numericValue !== 1));
 
     invalid.forEach(r => {
       r.rank = null;
@@ -1898,17 +2048,33 @@ window.UtsavStore = (function () {
     return { ok: true };
   }
 
+  function parseResultEntry(comp, rawValue) {
+    const clean = String(rawValue || '').trim();
+    if (comp && comp.resultUnit === 'yes_no') {
+      const low = clean.toLowerCase();
+      if (low === 'yes' || low === 'y' || low === '1' || low === 'true' || low === 'pass' || low === 'broken') {
+        return { clean: 'Yes', val: 1 };
+      }
+      if (low === 'no' || low === 'n' || low === '0' || low === 'false' || low === 'fail' || low === 'missed') {
+        return { clean: 'No', val: 0 };
+      }
+      return { clean: '', val: null };
+    }
+    const numMatch = clean.match(/^\s*(-?\d+(?:\.\d+)?)/);
+    const val = clean !== '' && !isNaN(Number(clean))
+      ? Number(clean)
+      : (numMatch ? Number(numMatch[1]) : null);
+    return { clean, val };
+  }
+
   async function upsertHeatResult({ heatId, participantId, rawValue, status, notes }) {
     const s = getState();
     const heat = s.heats.find(h => h.id === heatId);
     if (!heat) return null;
+    const comp = s.competitions.find(c => c.id === heat.competitionId);
     const laneObj = heat.lanes.find(l => l.participantId === participantId);
     const lane = laneObj ? laneObj.lane : 1;
-    const cleanRaw = (rawValue || '').trim();
-    const numMatch = cleanRaw.match(/^\s*(-?\d+(?:\.\d+)?)/);
-    const numVal = cleanRaw !== '' && !isNaN(Number(cleanRaw))
-      ? Number(cleanRaw)
-      : (numMatch ? Number(numMatch[1]) : null);
+    const { clean: cleanRaw, val: numVal } = parseResultEntry(comp, rawValue);
     const nowIso = new Date().toISOString();
 
     if (!isDemoMode()) {
@@ -2016,16 +2182,10 @@ window.UtsavStore = (function () {
     const s = getState();
     const heat = s.heats.find(h => h.id === heatId);
     if (!heat || !Array.isArray(entries) || entries.length === 0) return { ok: true, count: 0 };
+    const comp = s.competitions.find(c => c.id === heat.competitionId);
     const nowIso = new Date().toISOString();
 
-    const parseNum = (raw) => {
-      const clean = String(raw || '').trim();
-      const numMatch = clean.match(/^\s*(-?\d+(?:\.\d+)?)/);
-      const val = clean !== '' && !isNaN(Number(clean))
-        ? Number(clean)
-        : (numMatch ? Number(numMatch[1]) : null);
-      return { clean, val };
-    };
+    const parseNum = (raw) => parseResultEntry(comp, raw);
 
     if (!isDemoMode()) {
       const sb = window.UtsavSupabase;
@@ -2291,6 +2451,7 @@ window.UtsavStore = (function () {
     resolveCompetitionCategoryMatch,
     matchCategoryForParticipant,
     getParticipantFreeEventSummary,
+    getAttemptMetaMap,
     createRegistrationBatch,
     deleteParticipant,
     saveOperator,

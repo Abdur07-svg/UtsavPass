@@ -21,6 +21,7 @@ window.UtsavOperatorDesk = (function () {
     gender: 'male',
     village: '',
     selectedIds: new Set(),
+    paidQuantities: {},
     paymentMethod: 'cash',
     transactionRef: '',
     receipt: null
@@ -280,6 +281,7 @@ window.UtsavOperatorDesk = (function () {
           return c && c.isPaid && Number(c.feeAmount || 0) > 0;
         })
       );
+      draft.paidQuantities = {};
       draft.transactionRef = '';
       draft.receipt = null;
       showRecentList = false;
@@ -456,10 +458,17 @@ window.UtsavOperatorDesk = (function () {
         const c = comps.find(x => x.id === cid);
         if (c && !isCompPaid(c) && freeSummary.priorFreeCompIds.has(c.id)) {
           draft.selectedIds.delete(cid);
+          delete draft.paidQuantities[cid];
         }
       }
+      const getPaidQty = (cid) => {
+        const raw = Number(draft.paidQuantities[cid] || 1);
+        return Number.isFinite(raw) ? Math.min(20, Math.max(1, Math.floor(raw))) : 1;
+      };
       const selectedFreeCount = [...draft.selectedIds].filter(cid => !isCompPaid(comps.find(x => x.id === cid))).length;
-      const selectedPaidCount = [...draft.selectedIds].filter(cid => isCompPaid(comps.find(x => x.id === cid))).length;
+      const selectedPaidIds = [...draft.selectedIds].filter(cid => isCompPaid(comps.find(x => x.id === cid)));
+      const selectedPaidEntries = selectedPaidIds.reduce((sum, cid) => sum + getPaidQty(cid), 0);
+      const totalSelectedEntries = selectedFreeCount + selectedPaidEntries;
       const totalFreeUsed = freeSummary.priorFreeCount + selectedFreeCount;
 
       root.innerHTML = headerStrip + `
@@ -469,11 +478,11 @@ window.UtsavOperatorDesk = (function () {
               <h2 class="card-title">Step 2: Select Competitions</h2>
               <p class="card-subtitle">${escapeHtml(draft.name)} · ${escapeHtml(selectedAgeCat?.label || '')} · ${draft.gender}</p>
             </div>
-            <span class="badge badge-accent">Free ${totalFreeUsed}/${fest.maxCompetitionsPerParticipant} · Paid ${selectedPaidCount}</span>
+            <span class="badge badge-accent">Free ${totalFreeUsed}/${fest.maxCompetitionsPerParticipant} · Paid ${selectedPaidEntries > selectedPaidIds.length ? `${selectedPaidIds.length} (${selectedPaidEntries} entries)` : selectedPaidIds.length}</span>
           </div>
           <div class="card-body">
             <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:10px;">
-              Max <strong>${fest.maxCompetitionsPerParticipant} Free</strong> event(s) per player (no Free repeat). <strong>Paid events</strong> are unlimited &amp; repeatable!
+              Max <strong>${fest.maxCompetitionsPerParticipant} Free</strong> event(s) per player (no Free repeat). <strong>Paid events</strong> allow multiple entries at once using Qty!
             </div>
             <div class="input-icon-wrap" style="margin-bottom:12px;">
               ${icon('search')}
@@ -486,7 +495,11 @@ window.UtsavOperatorDesk = (function () {
                 const alreadyFreeTaken = !paid && freeSummary.priorFreeCompIds.has(c.id);
                 const eligible = match.eligible && !alreadyFreeTaken;
                 const selected = draft.selectedIds.has(c.id);
-                if (!eligible && selected) draft.selectedIds.delete(c.id);
+                if (!eligible && selected) {
+                  draft.selectedIds.delete(c.id);
+                  delete draft.paidQuantities[c.id];
+                }
+                const qty = paid && selected ? getPaidQty(c.id) : 1;
                 return `
                   <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-desk-comp="${c.id}" data-eligible="${eligible}" data-comp-paid="${paid}">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -498,6 +511,16 @@ window.UtsavOperatorDesk = (function () {
                         ? 'Already registered (only Paid events repeat)'
                         : (match.eligible ? `Category: ${escapeHtml(match.category.name)}${paid ? ' · Repeatable' : ''}` : escapeHtml(match.reason || 'Not eligible for selected age/gender'))}
                     </div>
+                    ${selected && paid ? `
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding-top:8px; border-top:1px dashed var(--border-subtle);" data-desk-qty-wrap>
+                        <span style="font-size:0.75rem; color:var(--text-secondary);">Repeat Qty</span>
+                        <div style="display:inline-flex; align-items:center; gap:6px;">
+                          <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 8px; min-width:28px;" data-desk-qty-dec="${c.id}" ${qty <= 1 ? 'disabled' : ''}>-</button>
+                          <span class="mono" style="font-weight:700; min-width:22px; text-align:center;">${qty}</span>
+                          <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 8px; min-width:28px;" data-desk-qty-inc="${c.id}" ${qty >= 20 ? 'disabled' : ''}>+</button>
+                        </div>
+                      </div>
+                    ` : ''}
                   </div>
                 `;
               }).join('')}
@@ -509,7 +532,7 @@ window.UtsavOperatorDesk = (function () {
       stickyBar.innerHTML = `
         <div class="desk-sticky-bar-inner">
           <button type="button" class="btn btn-secondary btn-lg" id="desk-back-2">← Back</button>
-          <button type="button" class="btn btn-primary btn-lg" id="desk-next-2" style="flex:1; max-width:240px;">Review (${draft.selectedIds.size}) →</button>
+          <button type="button" class="btn btn-primary btn-lg" id="desk-next-2" style="flex:1; max-width:240px;">Review (${totalSelectedEntries}) →</button>
         </div>
       `;
 
@@ -520,19 +543,41 @@ window.UtsavOperatorDesk = (function () {
         if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       });
 
+      root.querySelectorAll('[data-desk-qty-dec]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const cid = btn.dataset.deskQtyDec;
+          draft.paidQuantities[cid] = Math.max(1, getPaidQty(cid) - 1);
+          render();
+        });
+      });
+
+      root.querySelectorAll('[data-desk-qty-inc]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const cid = btn.dataset.deskQtyInc;
+          draft.paidQuantities[cid] = Math.min(20, getPaidQty(cid) + 1);
+          render();
+        });
+      });
+
       root.querySelectorAll('[data-desk-comp]').forEach(card => {
-        card.addEventListener('click', () => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('[data-desk-qty-wrap]')) return;
           if (card.dataset.eligible !== 'true') return;
           const cid = card.dataset.deskComp;
           const isPaid = card.dataset.compPaid === 'true';
-          if (draft.selectedIds.has(cid)) draft.selectedIds.delete(cid);
-          else {
+          if (draft.selectedIds.has(cid)) {
+            draft.selectedIds.delete(cid);
+            delete draft.paidQuantities[cid];
+          } else {
             const curSelectedFree = [...draft.selectedIds].filter(id => !isCompPaid(comps.find(x => x.id === id))).length;
             if (!isPaid && (freeSummary.priorFreeCount + curSelectedFree) >= fest.maxCompetitionsPerParticipant) {
               toast('Free Limit Reached', `Maximum ${fest.maxCompetitionsPerParticipant} Free competitions allowed. Paid events can still be added!`, 'warning');
               return;
             }
             draft.selectedIds.add(cid);
+            if (isPaid) draft.paidQuantities[cid] = draft.paidQuantities[cid] || 1;
           }
           render();
         });
@@ -551,9 +596,12 @@ window.UtsavOperatorDesk = (function () {
       const chosen = [...draft.selectedIds].map(id => {
         const c = comps.find(x => x.id === id);
         const ct = window.UtsavStore.matchCategoryForParticipant(id, selectedAgeCat, draft.gender, fest.id);
-        return { c, ct };
+        const paid = Boolean(c && c.isPaid && Number(c.feeAmount || 0) > 0);
+        const rawQty = Number(draft.paidQuantities[id] || 1);
+        const qty = paid && Number.isFinite(rawQty) ? Math.min(20, Math.max(1, Math.floor(rawQty))) : 1;
+        return { c, ct, qty, lineTotal: Number(c?.feeAmount || 0) * qty };
       }).filter(x => x.c);
-      const totalFee = chosen.reduce((s, x) => s + Number(x.c.feeAmount || 0), 0);
+      const totalFee = chosen.reduce((s, x) => s + x.lineTotal, 0);
 
       const upiBuild = totalFee > 0 && draft.paymentMethod === 'upi'
         ? buildUpiPaymentUri({
@@ -581,13 +629,13 @@ window.UtsavOperatorDesk = (function () {
             </div>
 
             <div style="display:flex; flex-direction:column; gap:8px;">
-              ${chosen.map(({ c, ct }) => `
+              ${chosen.map(({ c, ct, qty, lineTotal }) => `
                 <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; justify-content:space-between; align-items:center;">
                   <div>
-                    <div style="font-weight:600; font-size:0.875rem;">${escapeHtml(c.name)}</div>
-                    <div style="font-size:0.75rem; color:var(--text-muted);">Category: ${escapeHtml(ct?.name || '')}</div>
+                    <div style="font-weight:600; font-size:0.875rem;">${escapeHtml(c.name)}${qty > 1 ? ` <span class="badge badge-accent" style="margin-left:4px;">×${qty}</span>` : ''}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">Category: ${escapeHtml(ct?.name || '')}${qty > 1 ? ` · ${qty} × ${formatCurrency(c.feeAmount)}` : ''}</div>
                   </div>
-                  <span class="badge ${c.isPaid ? 'badge-accent' : 'badge-neutral'}">${c.isPaid ? formatCurrency(c.feeAmount) : 'Not Required'}</span>
+                  <span class="badge ${c.isPaid ? 'badge-accent' : 'badge-neutral'}">${c.isPaid ? formatCurrency(lineTotal) : 'Not Required'}</span>
                 </div>
               `).join('')}
             </div>
@@ -695,6 +743,7 @@ window.UtsavOperatorDesk = (function () {
             village: draft.village
           },
           selectedCompetitionIds: [...draft.selectedIds],
+          paidQuantities: { ...draft.paidQuantities },
           paymentMethod: draft.paymentMethod,
           transactionRef: draft.transactionRef,
           confirmPaymentReceived: confirmPaid
@@ -721,27 +770,29 @@ window.UtsavOperatorDesk = (function () {
       stickyBar.querySelector('#desk-save-pending')?.addEventListener('click', () => completeDeskRegistration(false));
       stickyBar.querySelector('#desk-submit-free')?.addEventListener('click', () => completeDeskRegistration(false));
     } else if (step === 4) {
-      const { participant, registrations, paymentStatus, collectedBy, payeeUpiId } = draft.receipt;
+      const { participant, extraBibNumbers = [], registrations, paymentStatus, collectedBy, payeeUpiId } = draft.receipt;
+      const allBibs = [participant.bibNumber, ...extraBibNumbers].filter(Boolean);
       root.innerHTML = headerStrip + `
         <div class="card">
           <div class="card-body" style="padding:24px 20px;">
             <div style="text-align:center; margin-bottom:20px;">
               <div class="empty-state-icon" style="margin:0 auto 10px; background:var(--success-subtle); color:var(--success);">${icon('check-circle')}</div>
               <h2 style="font-size:1.25rem; font-weight:600;">Registration Complete</h2>
-              <p style="font-size:0.875rem; color:var(--text-secondary);">Reg #: <strong class="mono">${escapeHtml(registrations[0].reg.regNumber)}</strong> · Bib: <strong class="mono">${escapeHtml(participant.bibNumber)}</strong></p>
+              <p style="font-size:0.875rem; color:var(--text-secondary);">Reg #: <strong class="mono">${escapeHtml(registrations[0].reg.regNumber)}</strong> · Bib${allBibs.length > 1 ? 's' : ''}: <strong class="mono">${escapeHtml(allBibs.join(', '))}</strong></p>
             </div>
             <div class="detail-list" style="background:var(--bg-surface-subtle); padding:14px; border-radius:var(--radius-md); margin-bottom:16px;">
               <div class="detail-row"><span class="detail-key">Participant</span><span class="detail-val">${escapeHtml(participant.name)}</span></div>
               <div class="detail-row"><span class="detail-key">Age Category / Gender</span><span class="detail-val">${escapeHtml(participant.ageCategory)} · ${participant.gender}</span></div>
+              <div class="detail-row"><span class="detail-key">Total Entries</span><span class="detail-val">${registrations.length}</span></div>
               <div class="detail-row"><span class="detail-key">Payment Status</span><span class="detail-val">${statusBadge(paymentStatus)}</span></div>
               ${collectedBy ? `<div class="detail-row"><span class="detail-key">Collected By</span><span class="detail-val">${escapeHtml(collectedBy)}</span></div>` : ''}
               ${payeeUpiId ? `<div class="detail-row"><span class="detail-key">Payee UPI ID</span><span class="detail-val mono">${escapeHtml(payeeUpiId)}</span></div>` : ''}
             </div>
             <div style="display:flex; flex-direction:column; gap:8px;">
-              ${registrations.map(({ reg, comp, cat }) => `
+              ${registrations.map(({ reg, comp, cat, bibNumber }) => `
                 <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); display:flex; justify-content:space-between; align-items:center;">
                   <div>
-                    <div style="font-weight:600; font-size:0.875rem;">${escapeHtml(comp.name)}</div>
+                    <div style="font-weight:600; font-size:0.875rem;">${escapeHtml(comp.name)}${bibNumber && allBibs.length > 1 ? ` <span class="mono" style="font-size:0.75rem; color:var(--text-secondary);">(${escapeHtml(bibNumber)})</span>` : ''}</div>
                     <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(reg.regNumber)}${cat?.name ? ` · ${escapeHtml(cat.name)}` : ''}</div>
                   </div>
                   ${statusBadge(reg.paymentStatus)}
@@ -768,8 +819,10 @@ window.UtsavOperatorDesk = (function () {
         });
         draft.transactionRef = '';
         draft.receipt = null;
+        draft.paidQuantities = {};
         if (paidIds.length > 0) {
           draft.selectedIds = new Set(paidIds);
+          paidIds.forEach(cid => { draft.paidQuantities[cid] = 1; });
           step = 3;
           render();
           toast('Repeat Paid Event', `${draft.name} loaded with Paid event — confirm or tap Back to change.`, 'success');
@@ -782,7 +835,7 @@ window.UtsavOperatorDesk = (function () {
       });
       stickyBar.querySelector('#desk-add-another').addEventListener('click', () => {
         draft.name = ''; draft.phone = ''; draft.ageCategoryId = ''; draft.village = '';
-        draft.selectedIds.clear(); draft.transactionRef = ''; draft.receipt = null;
+        draft.selectedIds.clear(); draft.paidQuantities = {}; draft.transactionRef = ''; draft.receipt = null;
         quickSearch = '';
         step = 1;
         render();
