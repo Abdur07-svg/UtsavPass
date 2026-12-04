@@ -2,7 +2,7 @@ window.UtsavUI = (function () {
   const { escapeHtml } = window.UtsavHelpers;
 
   function icon(name, cls = '') {
-    return `<svg class="${cls}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+    return `<svg class="${cls}" width="16" height="16" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
   }
 
   function toast(title, desc = '', type = 'info', duration = 3500) {

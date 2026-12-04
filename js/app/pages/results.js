@@ -101,8 +101,8 @@ window.UtsavPages.results = (function () {
             <button type="button" class="btn btn-secondary" id="btn-finalize-preview">
               ${icon('check-circle')} ${heatWorkflow === 'draft' ? 'Finalize Preview' : 'Finalized'}
             </button>
-            <button type="button" class="btn btn-primary" id="btn-publish-results" ${heatWorkflow === 'published' ? 'disabled' : ''}>
-              ${icon('radio')} ${heatWorkflow === 'published' ? 'Published Live' : 'Publish Live'}
+            <button type="button" class="btn btn-primary" id="btn-publish-results">
+              ${icon('radio')} ${heatWorkflow === 'published' ? 'Re-Publish Live' : 'Publish Live'}
             </button>
           ` : ''}
         </div>
@@ -184,6 +184,9 @@ window.UtsavPages.results = (function () {
                           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;">
                             <span class="mono" style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(p?.bibNumber || '')} · <strong>${escapeHtml(r.rawValue || '—')}</strong></span>
                             ${r.isTied ? `<span class="badge badge-warning">Tie</span><button type="button" class="btn btn-sm btn-secondary" data-break-tie-rank="${r.rank}" style="padding:1px 7px; min-height:22px; font-size:0.7rem;">Break Tie</button>` : ''}
+                            <button type="button" class="btn btn-sm ${r.prizePhotoUrl ? 'btn-success' : 'btn-secondary'}" data-prize-photo-btn="${r.id}" style="padding:1px 7px; min-height:22px; font-size:0.7rem;" title="Upload or capture prize photo">
+                              ${icon(r.prizePhotoUrl ? 'image' : 'camera')} ${r.prizePhotoUrl ? 'Photo ✓' : 'Photo'}
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -274,6 +277,7 @@ window.UtsavPages.results = (function () {
                             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                               <span class="rank-medal ${rankClass}">#${r.rank}</span>
                               ${r.isTied ? `<span class="badge badge-warning">Tie</span><button type="button" class="btn btn-sm btn-secondary" data-break-tie-rank="${r.rank}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Break Tie</button>` : (r.tieBreakOrder > 0 ? `<button type="button" class="btn btn-sm btn-secondary" data-edit-tb-val="${escapeHtml(String(r.numericValue ?? r.rawValue))}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Edit TB</button>` : '')}
+                              ${r.rank >= 1 && r.rank <= 3 ? `<button type="button" class="btn btn-sm ${r.prizePhotoUrl ? 'btn-success' : 'btn-secondary'}" data-prize-photo-btn="${r.id}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;" title="Prize ceremony photo (Top 3 only)">${icon(r.prizePhotoUrl ? 'image' : 'camera')} ${r.prizePhotoUrl ? 'Photo ✓' : 'Photo'}</button>` : ''}
                             </div>
                           ` : st !== 'completed' ? statusBadge(st) : (isYesNo && String(r?.rawValue || '').toLowerCase() === 'no' ? '<span class="badge badge-danger">No</span>' : '<span style="color:var(--text-muted);">—</span>')}
                         </td>
@@ -301,8 +305,8 @@ window.UtsavPages.results = (function () {
             <button type="button" class="btn btn-secondary" id="mob-save-draft" style="flex:1;">
               Save Draft ${unsavedCount > 0 ? `(${unsavedCount})` : ''}
             </button>
-            <button type="button" class="btn btn-primary" id="mob-publish-btn" style="flex:1;" ${heatWorkflow === 'published' ? 'disabled' : ''}>
-              ${heatWorkflow === 'draft' ? 'Finalize / Publish' : heatWorkflow === 'finalized' ? 'Publish Live' : 'Published'}
+            <button type="button" class="btn btn-primary" id="mob-publish-btn" style="flex:1;">
+              ${heatWorkflow === 'draft' ? 'Finalize / Publish' : heatWorkflow === 'finalized' ? 'Publish Live' : 'Re-Publish Live'}
             </button>
           </div>
         `}
@@ -339,6 +343,7 @@ window.UtsavPages.results = (function () {
               <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                 <span class="rank-medal ${rankClass}">#${r.rank}${r.isTied ? 'T' : ''}</span>
                 ${r.isTied ? `<button type="button" class="btn btn-sm btn-secondary" data-break-tie-rank="${r.rank}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Break Tie</button>` : (r.tieBreakOrder > 0 ? `<button type="button" class="btn btn-sm btn-secondary" data-edit-tb-val="${escapeHtml(String(r.numericValue ?? r.rawValue))}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">Edit TB</button>` : '')}
+                ${r.rank >= 1 && r.rank <= 3 ? `<button type="button" class="btn btn-sm ${r.prizePhotoUrl ? 'btn-success' : 'btn-secondary'}" data-prize-photo-btn="${r.id}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">${icon(r.prizePhotoUrl ? 'image' : 'camera')}</button>` : ''}
               </div>
             ` : st !== 'completed' ? statusBadge(st) : (isYesNo && String(r?.rawValue || '').toLowerCase() === 'no' ? '<span class="badge badge-danger">No</span>' : '')}
           </div>
@@ -765,6 +770,119 @@ window.UtsavPages.results = (function () {
           .filter(r => r.heatId === activeHeat.id && r.status === 'completed' && String(r.numericValue ?? r.rawValue) === targetVal);
         const baseRank = Math.min(...groupRows.map(r => r.rank || 999));
         openTieBreakModal(groupRows, baseRank);
+      });
+    });
+
+    const compressImageFile = (file) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read selected file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file.'));
+        img.onload = () => {
+          const maxDim = 720;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    const openPrizePhotoModal = (resultRow) => {
+      if (!resultRow || !resultRow.rank || resultRow.rank < 1 || resultRow.rank > 3) {
+        toast('Top 3 Only', 'Prize photos can only be attached to Top 1, 2, or 3 winners.', 'warning');
+        return;
+      }
+      const winner = parts.find(x => x.id === resultRow.participantId);
+      let pendingUrl = resultRow.prizePhotoUrl || '';
+
+      const modal = openModal({
+        title: `Prize Photo — #${resultRow.rank} ${winner?.name || ''}`,
+        bodyHtml: `
+          <p style="font-size:0.8125rem; color:var(--text-secondary); margin-bottom:12px;">
+            Upload or snap a camera photo for <strong>#${resultRow.rank}</strong> (${escapeHtml(comp?.name || '')}). Click <strong>Publish Live</strong> afterwards so spectators see the image icon.
+          </p>
+          <input type="file" id="prize-cam-input" accept="image/*" capture="environment" style="display:none;">
+          <input type="file" id="prize-gal-input" accept="image/*" style="display:none;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <button type="button" class="btn btn-primary" id="btn-prize-cam" style="flex:1;">${icon('camera')} Take Camera Photo</button>
+            <button type="button" class="btn btn-secondary" id="btn-prize-gal" style="flex:1;">${icon('image')} Upload Image</button>
+          </div>
+          <div id="prize-photo-preview-box" style="border:1px dashed var(--border-subtle); border-radius:var(--radius-md); padding:12px; text-align:center; background:var(--bg-surface-subtle);">
+            ${pendingUrl ? `<img src="${escapeHtml(pendingUrl)}" alt="Prize photo preview" style="max-width:100%; max-height:280px; border-radius:var(--radius-sm); object-fit:contain;">` : `<span style="font-size:0.8125rem; color:var(--text-muted);">No prize photo selected yet.</span>`}
+          </div>
+        `,
+        footerHtml: `
+          <div style="display:flex; gap:8px; width:100%; justify-content:space-between; flex-wrap:wrap;">
+            ${pendingUrl ? `<button type="button" class="btn btn-danger-outline" id="btn-prize-remove">Remove Photo</button>` : '<span></span>'}
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-secondary" id="btn-prize-cancel">Cancel</button>
+              <button type="button" class="btn btn-primary" id="btn-prize-save">Save Photo</button>
+            </div>
+          </div>
+        `
+      });
+
+      const handlePick = async (file) => {
+        if (!file) return;
+        try {
+          pendingUrl = await compressImageFile(file);
+          const box = modal.querySelector('#prize-photo-preview-box');
+          if (box) {
+            box.innerHTML = `<img src="${escapeHtml(pendingUrl)}" alt="Prize photo preview" style="max-width:100%; max-height:280px; border-radius:var(--radius-sm); object-fit:contain;">`;
+          }
+        } catch (err) {
+          toast('Image Error', err.message || 'Could not process image.', 'danger');
+        }
+      };
+
+      const camInp = modal.querySelector('#prize-cam-input');
+      const galInp = modal.querySelector('#prize-gal-input');
+      modal.querySelector('#btn-prize-cam').addEventListener('click', () => camInp.click());
+      modal.querySelector('#btn-prize-gal').addEventListener('click', () => galInp.click());
+      camInp.addEventListener('change', (e) => handlePick(e.target.files?.[0]));
+      galInp.addEventListener('change', (e) => handlePick(e.target.files?.[0]));
+      modal.querySelector('#btn-prize-cancel').addEventListener('click', closeModal);
+      modal.querySelector('#btn-prize-remove')?.addEventListener('click', async () => {
+        const res = await window.UtsavStore.saveResultPrizePhoto(resultRow.id, '');
+        closeModal();
+        if (!res.ok) toast('Error', res.error, 'danger');
+        else { toast('Photo Removed', 'Prize photo removed.', 'success'); render(container); }
+      });
+      modal.querySelector('#btn-prize-save').addEventListener('click', async () => {
+        if (!pendingUrl) {
+          toast('Select Image', 'Take a camera photo or upload an image first.', 'warning');
+          return;
+        }
+        const saveBtn = modal.querySelector('#btn-prize-save');
+        saveBtn.disabled = true;
+        const res = await window.UtsavStore.saveResultPrizePhoto(resultRow.id, pendingUrl);
+        closeModal();
+        if (!res.ok) toast('Error', res.error, 'danger');
+        else {
+          toast('Prize Photo Saved', 'Click Re-Publish / Publish Live to update the public view.', 'success');
+          render(container);
+        }
+      });
+    };
+
+    container.querySelectorAll('[data-prize-photo-btn]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const rid = btn.dataset.prizePhotoBtn;
+        const rRow = window.UtsavStore.getResults(comp.festivalId).find(x => x.id === rid);
+        if (rRow) openPrizePhotoModal(rRow);
       });
     });
 

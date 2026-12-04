@@ -377,6 +377,60 @@
 .podium-card.silver { border-top: 3px solid #94a3b8; }
 .podium-card.bronze { border-top: 3px solid #ea580c; }
 
+.live-donation-body {
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.live-donation-qr-wrap {
+  padding: 10px;
+  background-color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.live-donation-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-donation-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.live-donation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.live-schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.live-sched-item {
+  text-align: left;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
 @media (max-width: 1023px) {
   .grid-dashboard-main,
   .grid-2,
@@ -395,9 +449,63 @@
   .mobile-only-block { display: block; }
   .desktop-only-block { display: none !important; }
 
+  .public-hero {
+    padding: 10px 14px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+
+  .public-hero-inner {
+    gap: 8px;
+  }
+
+  .live-hero-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .public-container {
+    padding: 12px 12px calc(28px + env(safe-area-inset-bottom, 0px));
+    overflow-x: clip;
+  }
+
+  .live-donation-body {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+    padding: 16px 14px;
+  }
+
+  .live-donation-qr-wrap {
+    padding: 10px;
+  }
+
+  .live-donation-main {
+    width: 100%;
+    align-items: center;
+  }
+
+  .live-donation-pills,
+  .live-donation-actions {
+    justify-content: center;
+  }
+
+  .live-schedule-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .live-sched-item {
+    width: 100%;
+    padding: 11px 12px;
+  }
+
   .comp-select-grid,
   .podium-grid {
     grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
   }
 
   .result-input {

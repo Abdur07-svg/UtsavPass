@@ -77,7 +77,7 @@ window.UtsavHelpers = (function () {
     return { valid: true, normalized: trimmed };
   }
 
-  function buildUpiPaymentUri({ upiId, payeeName, amount, note }) {
+  function buildUpiPaymentUri({ upiId, payeeName, amount, note, allowOpenAmount = false }) {
     const upiCheck = validateUpiId(upiId);
     if (!upiCheck.valid) {
       return { ok: false, uri: '', error: upiCheck.error };
@@ -87,14 +87,15 @@ window.UtsavHelpers = (function () {
       return { ok: false, uri: '', error: payeeCheck.error };
     }
     const numAmt = Number(amount || 0);
-    if (!isFinite(numAmt) || numAmt <= 0) {
+    if (!allowOpenAmount && (!isFinite(numAmt) || numAmt <= 0)) {
       return { ok: false, uri: '', error: 'UPI payment amount must be greater than ₹0.' };
     }
+    const hasAmount = isFinite(numAmt) && numAmt > 0;
     const txNote = (note || 'UtsavPass Registration Fee').trim().slice(0, 80);
     const uri =
       `upi://pay?pa=${encodeURIComponent(upiCheck.normalized)}` +
       `&pn=${encodeURIComponent(payeeCheck.normalized)}` +
-      `&am=${numAmt.toFixed(2)}` +
+      (hasAmount ? `&am=${numAmt.toFixed(2)}` : '') +
       `&cu=INR` +
       `&tn=${encodeURIComponent(txNote)}`;
 
@@ -103,7 +104,7 @@ window.UtsavHelpers = (function () {
       uri,
       upiId: upiCheck.normalized,
       payeeName: payeeCheck.normalized,
-      amount: Number(numAmt.toFixed(2)),
+      amount: hasAmount ? Number(numAmt.toFixed(2)) : null,
       note: txNote
     };
   }

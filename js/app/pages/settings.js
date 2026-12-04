@@ -13,6 +13,9 @@ window.UtsavPages.settings = (function () {
     const upiPreview = fest.upiId
       ? buildUpiPaymentUri({ upiId: fest.upiId, payeeName: fest.upiPayeeName, amount: 50, note: `${fest.code} Verification Test` })
       : null;
+    const donationPreview = fest.donationUpiId
+      ? buildUpiPaymentUri({ upiId: fest.donationUpiId, payeeName: fest.donationPayeeName, allowOpenAmount: true, note: `${fest.shortName || fest.code} Donation` })
+      : null;
 
     container.innerHTML = `
       <div class="page-header">
@@ -125,6 +128,47 @@ window.UtsavPages.settings = (function () {
 
         <div class="card">
           <div class="card-header">
+            <div>
+              <h3 class="card-title">Public Result Donation QR</h3>
+              <p class="card-subtitle">Separate from Fee Collector UPI — displayed on Public Live Result View so supporters can donate any amount</p>
+            </div>
+          </div>
+          <div class="card-body form-grid">
+            <div class="form-group span-full">
+              <label class="form-label">Donation Card Title</label>
+              <input type="text" name="donationTitle" class="form-control" placeholder="e.g. Support Club & Prize Fund" value="${escapeHtml(fest.donationTitle || 'Festival Donation Fund')}">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Donation UPI ID (Separate Account)</label>
+              <input type="text" name="donationUpiId" id="settings-donation-upi-id" class="form-control mono" placeholder="e.g. club.donation@okicici" value="${escapeHtml(fest.donationUpiId || '')}">
+              <span class="form-hint">Must be separate if you want donations isolated from Entry Fee collections.</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Donation Payee Display Name</label>
+              <input type="text" name="donationPayeeName" id="settings-donation-payee" class="form-control" placeholder="e.g. Basantotsav Welfare Fund" value="${escapeHtml(fest.donationPayeeName || '')}">
+              <span class="form-hint">Shown above the Donation QR on Live Public Results.</span>
+            </div>
+            <div class="form-group span-full">
+              ${donationPreview && donationPreview.ok ? `
+                <div style="display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle);">
+                  <div class="qr-frame" style="padding:6px;"><canvas id="settings-donation-qr-preview"></canvas></div>
+                  <div style="font-size:0.8125rem;">
+                    <div style="font-weight:600; color:var(--success-text);">Public Donation QR Active (Open Amount)</div>
+                    <div>Payee: <strong>${escapeHtml(donationPreview.payeeName)}</strong></div>
+                    <div class="mono" style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(donationPreview.upiId)}</div>
+                  </div>
+                </div>
+              ` : `
+                <div style="padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px dashed var(--border-subtle); font-size:0.8125rem; color:var(--text-secondary);">
+                  ${fest.donationUpiId ? escapeHtml(donationPreview?.error || 'Invalid Donation UPI details') : 'Optional: Add a separate Donation UPI ID and Payee Name to show a voluntary donation QR on Public Live Results.'}
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
             <h3 class="card-title">Controller Profile</h3>
           </div>
           <div class="card-body detail-list">
@@ -158,6 +202,11 @@ window.UtsavPages.settings = (function () {
       if (qrCan) window.UtsavQR.renderToCanvas(qrCan, upiPreview.uri, { size: 88 });
     }
 
+    if (donationPreview && donationPreview.ok) {
+      const donCan = container.querySelector('#settings-donation-qr-preview');
+      if (donCan) window.UtsavQR.renderToCanvas(donCan, donationPreview.uri, { size: 88 });
+    }
+
     const nameInput = container.querySelector('#settings-fest-name');
     const slugHintEl = container.querySelector('#settings-live-slug-hint');
     if (nameInput && slugHintEl) {
@@ -175,6 +224,9 @@ window.UtsavPages.settings = (function () {
       const fd = new FormData(e.target);
       const upiVal = String(fd.get('upiId') || '').trim();
       const payeeVal = String(fd.get('upiPayeeName') || '').trim();
+      const donUpiVal = String(fd.get('donationUpiId') || '').trim();
+      const donPayeeVal = String(fd.get('donationPayeeName') || '').trim();
+      const donTitleVal = String(fd.get('donationTitle') || '').trim() || 'Festival Donation Fund';
 
       if (upiVal !== '') {
         const uChk = validateUpiId(upiVal);
@@ -185,6 +237,19 @@ window.UtsavPages.settings = (function () {
         const pChk = validatePayeeName(payeeVal);
         if (!pChk.valid) {
           toast('Invalid Payee Name', pChk.error, 'danger');
+          return;
+        }
+      }
+
+      if (donUpiVal !== '') {
+        const duChk = validateUpiId(donUpiVal);
+        if (!duChk.valid) {
+          toast('Invalid Donation UPI ID', duChk.error, 'danger');
+          return;
+        }
+        const dpChk = validatePayeeName(donPayeeVal);
+        if (!dpChk.valid) {
+          toast('Invalid Donation Payee Name', dpChk.error, 'danger');
           return;
         }
       }
@@ -202,6 +267,9 @@ window.UtsavPages.settings = (function () {
         venue: String(fd.get('venue') || '').trim(),
         upiId: upiVal,
         upiPayeeName: payeeVal,
+        donationUpiId: donUpiVal,
+        donationPayeeName: donPayeeVal,
+        donationTitle: donTitleVal,
         allowRegistration: fd.get('allowRegistration') === 'on',
         maxCompetitionsPerParticipant: Number(fd.get('maxCompetitionsPerParticipant')),
         defaultHeatCapacity: Number(fd.get('defaultHeatCapacity')),
@@ -217,7 +285,11 @@ window.UtsavPages.settings = (function () {
         return;
       }
 
-      toast('Settings Saved', 'Festival settings and UPI payment details saved cleanly.', 'success');
+      if (res.schemaWarning) {
+        toast('Donation SQL Migration Needed', res.schemaWarning, 'warning', 7000);
+      } else {
+        toast('Settings Saved', 'Festival settings, Fee UPI, and Donation QR details saved cleanly.', 'success');
+      }
       window.UtsavMain.refreshShellHeader();
       render(container);
     });

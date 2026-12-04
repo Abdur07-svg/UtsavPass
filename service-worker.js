@@ -1,4 +1,4 @@
-const CACHE_NAME = 'utsavpass-v3-shell';
+const CACHE_NAME = 'utsavpass-v4-shell';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

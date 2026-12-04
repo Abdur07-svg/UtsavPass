@@ -171,6 +171,9 @@ window.UtsavStore = (function () {
       advancementRule: row.advancement_rule || s.advancement_rule || 'top_3',
       upiId: row.upi_id ?? s.upi_id ?? '',
       upiPayeeName: row.upi_payee_name ?? s.upi_payee_name ?? '',
+      donationUpiId: row.donation_upi_id ?? s.donation_upi_id ?? '',
+      donationPayeeName: row.donation_payee_name ?? s.donation_payee_name ?? '',
+      donationTitle: row.donation_title ?? s.donation_title ?? 'Festival Donation Fund',
       publicSlug: row.public_slug || '',
       publicTokenRevoked: false,
       lastLiveUpdate: row.updated_at || new Date().toISOString()
@@ -459,6 +462,7 @@ window.UtsavStore = (function () {
       status: r.status,
       rank: r.rank,
       isTied: Boolean(r.is_tied),
+      prizePhotoUrl: r.prize_photo_url || '',
       workflowState: r.is_published ? 'published' : (r.is_finalized ? 'finalized' : 'draft'),
       updatedAt: r.updated_at
     }));
@@ -788,7 +792,8 @@ window.UtsavStore = (function () {
             raw_value: r.rawValue,
             rank: r.rank,
             status: r.status,
-            is_tied: Boolean(r.isTied)
+            is_tied: Boolean(r.isTied),
+            prize_photo_url: (r.rank && r.rank >= 1 && r.rank <= 3) ? (r.prizePhotoUrl || '') : ''
           };
         });
       return {
@@ -798,7 +803,10 @@ window.UtsavStore = (function () {
           name: fest.name,
           venue: fest.venue,
           reference_date: fest.referenceDate,
-          last_updated: fest.lastLiveUpdate
+          last_updated: fest.lastLiveUpdate,
+          donation_upi_id: fest.donationUpiId || '',
+          donation_payee_name: fest.donationPayeeName || '',
+          donation_title: fest.donationTitle || 'Festival Donation Fund'
         },
         competitions: comps.map(c => {
           const compHeats = heats.filter(h => h.competitionId === c.id);
@@ -866,12 +874,22 @@ window.UtsavStore = (function () {
   async function updateFestivalSettings(festivalId, patch) {
     const cleanUpi = String(patch.upiId || '').trim();
     const cleanPayee = String(patch.upiPayeeName || '').trim();
+    const cleanDonationUpi = String(patch.donationUpiId ?? '').trim();
+    const cleanDonationPayee = String(patch.donationPayeeName ?? '').trim();
+    const cleanDonationTitle = String(patch.donationTitle ?? '').trim() || 'Festival Donation Fund';
 
     if (cleanUpi !== '') {
       const upiCheck = window.UtsavHelpers.validateUpiId(cleanUpi);
       if (!upiCheck.valid) return { ok: false, error: upiCheck.error };
       const payeeCheck = window.UtsavHelpers.validatePayeeName(cleanPayee);
       if (!payeeCheck.valid) return { ok: false, error: payeeCheck.error };
+    }
+
+    if (cleanDonationUpi !== '') {
+      const dUpiCheck = window.UtsavHelpers.validateUpiId(cleanDonationUpi);
+      if (!dUpiCheck.valid) return { ok: false, error: `Donation UPI: ${dUpiCheck.error}` };
+      const dPayeeCheck = window.UtsavHelpers.validatePayeeName(cleanDonationPayee);
+      if (!dPayeeCheck.valid) return { ok: false, error: `Donation Payee: ${dPayeeCheck.error}` };
     }
 
     if (!isDemoMode()) {
@@ -893,12 +911,29 @@ window.UtsavStore = (function () {
         return { ok: false, error: res.error || 'Failed to save festival settings to Supabase.' };
       }
 
+      let schemaWarning = '';
+      if (Object.prototype.hasOwnProperty.call(patch, 'donationUpiId')) {
+        const donRes = await window.UtsavSupabase.rpc('update_festival_donation_settings', {
+          p_festival_id: festivalId,
+          p_donation_upi_id: cleanDonationUpi,
+          p_donation_payee_name: cleanDonationPayee,
+          p_donation_title: cleanDonationTitle
+        }, { scope: 'controller' });
+        if (!donRes.ok) {
+          if (/update_festival_donation_settings|donation_upi_id|schema cache/i.test(String(donRes.error || ''))) {
+            schemaWarning = 'Run 031_prize_photos_and_donation_qr.sql in Supabase SQL Editor so Donation QR settings persist.';
+          } else {
+            return { ok: false, error: donRes.error || 'Failed to save Donation UPI settings.' };
+          }
+        }
+      }
+
       const mapped = mapFestivalRow(res.data.festival);
       const s = getState();
       const idx = s.festivals.findIndex(f => f.id === festivalId);
       if (idx !== -1) s.festivals[idx] = { ...s.festivals[idx], ...mapped };
       await loadFestivalDataFromSupabase(festivalId);
-      return { ok: true, festival: getActiveFestival() };
+      return { ok: true, festival: getActiveFestival(), schemaWarning };
     }
 
     const s = getState();
@@ -909,6 +944,11 @@ window.UtsavStore = (function () {
       upiId: cleanUpi,
       upiPayeeName: cleanPayee
     };
+    if (Object.prototype.hasOwnProperty.call(patch, 'donationUpiId')) {
+      nextPatch.donationUpiId = cleanDonationUpi;
+      nextPatch.donationPayeeName = cleanDonationPayee;
+      nextPatch.donationTitle = cleanDonationTitle;
+    }
     if (patch.name && String(patch.name).trim() !== f.name) {
       const baseSlug = String(patch.name)
         .trim()
@@ -2300,6 +2340,45 @@ window.UtsavStore = (function () {
     return { ok: true, count: entries.length };
   }
 
+  async function saveResultPrizePhoto(resultId, prizePhotoUrl = '') {
+    const s = getState();
+    const row = s.results.find(r => r.id === resultId);
+    if (!row) return { ok: false, error: 'Result row not found.' };
+    const cleanUrl = String(prizePhotoUrl || '').trim();
+    if (cleanUrl && (!row.rank || row.rank < 1 || row.rank > 3)) {
+      return { ok: false, error: 'Prize photos can only be added for Top 1, 2, or 3 winners.' };
+    }
+    if (cleanUrl && !(/^data:image\//i.test(cleanUrl) || /^https?:\/\//i.test(cleanUrl))) {
+      return { ok: false, error: 'Invalid image format.' };
+    }
+    if (cleanUrl && cleanUrl.length > 600000) {
+      return { ok: false, error: 'Image is too large even after compression. Choose a smaller photo.' };
+    }
+
+    if (!isDemoMode()) {
+      const rpcRes = await window.UtsavSupabase.rpc('save_result_prize_photo', {
+        p_festival_id: row.festivalId,
+        p_result_id: resultId,
+        p_prize_photo_url: cleanUrl || null
+      }, { scope: 'controller' });
+      if (!rpcRes.ok) {
+        return { ok: false, error: rpcRes.error || 'Run migration 031 in Supabase SQL Editor first.' };
+      }
+      await loadFestivalDataFromSupabase(row.festivalId);
+      return { ok: true };
+    }
+
+    const nowIso = new Date().toISOString();
+    row.prizePhotoUrl = cleanUrl;
+    row.updatedAt = nowIso;
+    if (row.workflowState === 'published') {
+      const fest = s.festivals.find(f => f.id === row.festivalId);
+      if (fest) fest.lastLiveUpdate = nowIso;
+    }
+    save();
+    return { ok: true, result: row };
+  }
+
   async function transitionHeatResultsWorkflow(heatId, targetState) {
     const s = getState();
     const heat = s.heats.find(h => h.id === heatId);
@@ -2463,6 +2542,7 @@ window.UtsavStore = (function () {
     upsertHeatResult,
     upsertHeatResultsBatch,
     resolveHeatTieBreak,
+    saveResultPrizePhoto,
     transitionHeatResultsWorkflow,
     transitionPayment,
     markNotificationsRead
