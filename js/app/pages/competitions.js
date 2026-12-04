@@ -227,6 +227,9 @@ window.UtsavPages.competitions = (function () {
     const fest = window.UtsavStore.getActiveFestival();
     const existingComps = fest ? window.UtsavStore.getCompetitions(fest.id) : [];
     const initialAutoCode = isEdit ? (comp.code || '') : suggestCompetitionCode('', existingComps);
+    const cfg = window.UTSAVPASS_CONFIG || {};
+    const defOpenDate = cfg.DEFAULT_COMPETITION_OPEN_DATE || '2026-02-15';
+    const defCloseDate = cfg.DEFAULT_COMPETITION_CLOSE_DATE || '2026-03-15';
 
     const modal = openModal({
       title: isEdit ? `Edit: ${comp.name}` : 'Create Competition',
@@ -289,13 +292,11 @@ window.UtsavPages.competitions = (function () {
               ${['active', 'upcoming', 'completed'].map(st => `<option value="${st}" ${comp?.status === st ? 'selected' : ''}>${st.charAt(0).toUpperCase() + st.slice(1)}</option>`).join('')}
             </select>
           </div>
-          <div class="form-group">
-            <label class="form-label">Opens</label>
-            <input type="date" name="openDate" class="form-control" value="${escapeHtml(comp?.openDate || '2026-02-15')}">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Closes</label>
-            <input type="date" name="closeDate" class="form-control" value="${escapeHtml(comp?.closeDate || '2026-03-14')}">
+          <div class="form-group span-full">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:10px 12px; border-radius:var(--radius-sm); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle); font-size:0.8125rem;">
+              <span style="color:var(--text-secondary);">Reg Window (Code Default)</span>
+              <strong class="mono">${formatDate(defOpenDate)} – ${formatDate(defCloseDate)}</strong>
+            </div>
           </div>
         </form>
       `,
@@ -343,9 +344,7 @@ window.UtsavPages.competitions = (function () {
         genderRule: fd.get('genderRule'),
         capacity: Number(fd.get('capacity')),
         resultUnit: fd.get('resultUnit'),
-        status: fd.get('status'),
-        openDate: fd.get('openDate'),
-        closeDate: fd.get('closeDate')
+        status: fd.get('status')
       });
       if (!res.ok) { toast('Error', res.error || 'Could not save competition.', 'danger'); return; }
       closeModal();

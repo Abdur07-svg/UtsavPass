@@ -1000,11 +1000,25 @@ window.UtsavStore = (function () {
     return getState().payments.filter(p => p.festivalId === festId);
   }
 
+  function getDefaultCompetitionDates() {
+    const cfg = (typeof window !== 'undefined' && window.UTSAVPASS_CONFIG) || {};
+    const openDate = /^\d{4}-\d{2}-\d{2}$/.test(String(cfg.DEFAULT_COMPETITION_OPEN_DATE || '').trim())
+      ? String(cfg.DEFAULT_COMPETITION_OPEN_DATE).trim()
+      : '2026-02-15';
+    const closeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(cfg.DEFAULT_COMPETITION_CLOSE_DATE || '').trim())
+      ? String(cfg.DEFAULT_COMPETITION_CLOSE_DATE).trim()
+      : '2026-03-15';
+    return { openDate, closeDate };
+  }
+
   async function saveCompetition(payload) {
     const s = getState();
     const festId = payload.festivalId || activeFestId();
     const isPaid = Boolean(payload.isPaid);
     const feeAmount = isPaid ? Math.max(1, Number(payload.feeAmount || 0)) : 0;
+    const defDates = getDefaultCompetitionDates();
+    const lockedOpenDate = defDates.openDate;
+    const lockedCloseDate = defDates.closeDate;
 
     const existingCodes = new Set(
       getCompetitions(festId)
@@ -1046,8 +1060,8 @@ window.UtsavStore = (function () {
         ...baseRow,
         min_age: Number.isFinite(Number(payload.minAge)) ? Number(payload.minAge) : 5,
         max_age: Number.isFinite(Number(payload.maxAge)) ? Number(payload.maxAge) : 60,
-        open_date: payload.openDate || null,
-        close_date: payload.closeDate || null
+        open_date: lockedOpenDate,
+        close_date: lockedCloseDate
       };
       let fallbackUsed = false;
       let res = payload.id
@@ -1073,7 +1087,16 @@ window.UtsavStore = (function () {
     if (payload.id) {
       const idx = s.competitions.findIndex(c => c.id === payload.id);
       if (idx !== -1) {
-        s.competitions[idx] = { ...s.competitions[idx], ...payload, rankingOrder: computedOrder, code: finalCode, isPaid, feeAmount };
+        s.competitions[idx] = {
+          ...s.competitions[idx],
+          ...payload,
+          rankingOrder: computedOrder,
+          code: finalCode,
+          isPaid,
+          feeAmount,
+          openDate: lockedOpenDate,
+          closeDate: lockedCloseDate
+        };
         save();
         return { ok: true, competition: s.competitions[idx] };
       }
@@ -1093,8 +1116,8 @@ window.UtsavStore = (function () {
       genderRule: payload.genderRule || 'all',
       resultUnit: payload.resultUnit || 'time_seconds',
       rankingOrder: computedOrder,
-      openDate: payload.openDate || '',
-      closeDate: payload.closeDate || '',
+      openDate: lockedOpenDate,
+      closeDate: lockedCloseDate,
       scheduleTime: payload.scheduleTime || '10:00 AM',
       venueSpot: payload.venueSpot || 'Main Ground',
       description: payload.description || ''
