@@ -1,7 +1,7 @@
 window.UtsavPages = window.UtsavPages || {};
 
 window.UtsavPages.operators = (function () {
-  const { escapeHtml, formatDate, copyToClipboard } = window.UtsavHelpers;
+  const { escapeHtml, formatDate, formatCurrency, copyToClipboard } = window.UtsavHelpers;
   const { icon, statusBadge, openModal, closeModal, confirmDialog, toast } = window.UtsavUI;
 
   function buildOperatorUrl(rawToken) {
@@ -50,7 +50,43 @@ window.UtsavPages.operators = (function () {
     const fest = window.UtsavStore.getActiveFestival();
     const ops = window.UtsavStore.getOperators(fest.id);
     const regs = window.UtsavStore.getRegistrations(fest.id);
+    const pays = window.UtsavStore.getPayments(fest.id);
     const isDemo = window.UtsavStore.isDemoMode();
+
+    const opStatsMap = new Map();
+    let totalDeskRegs = 0;
+    let totalDeskCollected = 0;
+    let totalDeskPending = 0;
+
+    ops.forEach(op => {
+      const opRegs = regs.filter(r => r.operatorId === op.id);
+      const opRegIds = new Set(opRegs.map(r => r.id));
+      const opHdrIds = new Set(opRegs.map(r => r.registrationHeaderId).filter(Boolean));
+      const uniquePlayers = new Set(opRegs.map(r => r.participantId).filter(Boolean)).size;
+      const entriesCount = opRegs.length;
+      const opPays = pays.filter(p => opRegIds.has(p.registrationId) || (p.registrationHeaderId && opHdrIds.has(p.registrationHeaderId)));
+      const paidPays = opPays.filter(p => p.status === 'paid');
+      const pendingPays = opPays.filter(p => p.status === 'pending');
+      const collected = paidPays.reduce((s, p) => s + Number(p.amount || 0), 0);
+      const cashAmt = paidPays.filter(p => p.method === 'cash').reduce((s, p) => s + Number(p.amount || 0), 0);
+      const upiAmt = paidPays.filter(p => p.method === 'upi' || p.method === 'upi_qr').reduce((s, p) => s + Number(p.amount || 0), 0);
+      const otherAmt = Math.max(0, collected - cashAmt - upiAmt);
+      const pendingAmt = pendingPays.reduce((s, p) => s + Number(p.amount || 0), 0);
+
+      totalDeskRegs += uniquePlayers;
+      totalDeskCollected += collected;
+      totalDeskPending += pendingAmt;
+
+      opStatsMap.set(op.id, {
+        uniquePlayers,
+        entriesCount,
+        collected,
+        cashAmt,
+        upiAmt,
+        otherAmt,
+        pendingAmt
+      });
+    });
 
     container.innerHTML = `
       <div class="page-header">
@@ -70,20 +106,40 @@ window.UtsavPages.operators = (function () {
 
       <div class="card" style="margin-bottom:20px; border-left:3px solid var(--accent);">
         <div class="card-body" style="padding:14px 18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
-          <div style="display:flex; align-items:center; gap:12px;">
+          <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:220px;">
             <span class="kpi-icon indigo">${icon('shield')}</span>
             <div>
-              <div style="font-size:0.875rem; font-weight:600;">Strict Operator Isolation & Hashed Tokens</div>
-              <div style="font-size:0.8125rem; color:var(--text-secondary);">Each QR link opens ONLY that operator's assigned desk (<code>operator.html?token=...</code>) after authenticating their Supabase account. Operators cannot switch desks, view another operator's records, or access the Controller panel.</div>
+              <div style="font-size:0.875rem; font-weight:600;">Strict Operator Isolation &amp; Live Desk Totals</div>
+              <div style="font-size:0.8125rem; color:var(--text-secondary);">Each QR link opens ONLY that operator's assigned desk (<code>operator.html?token=...</code>). Desk registrations and fee collections update live below.</div>
             </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+            <div style="text-align:right;">
+              <div style="font-size:0.72rem; color:var(--text-muted);">All Desks Players</div>
+              <strong class="tabular-nums" style="font-size:1rem;">${totalDeskRegs}</strong>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:0.72rem; color:var(--text-muted);">Desk Collected</div>
+              <strong class="tabular-nums" style="font-size:1rem; color:var(--success-text);">${formatCurrency(totalDeskCollected)}</strong>
+            </div>
+            ${totalDeskPending > 0 ? `
+              <div style="text-align:right;">
+                <div style="font-size:0.72rem; color:var(--text-muted);">Desk Pending</div>
+                <strong class="tabular-nums" style="font-size:1rem; color:var(--warning-text);">${formatCurrency(totalDeskPending)}</strong>
+              </div>
+            ` : ''}
           </div>
         </div>
       </div>
 
       <div class="grid-3">
         ${ops.map(op => {
-          const regCount = regs.filter(r => r.operatorId === op.id).length;
+          const st = opStatsMap.get(op.id) || { uniquePlayers: 0, entriesCount: 0, collected: 0, cashAmt: 0, upiAmt: 0, otherAmt: 0, pendingAmt: 0 };
           const canCopyDemo = isDemo && op.tokenStatus === 'active' && !String(op.tokenCode).endsWith('...');
+          const breakdownParts = [];
+          if (st.cashAmt > 0) breakdownParts.push(`Cash ${formatCurrency(st.cashAmt)}`);
+          if (st.upiAmt > 0) breakdownParts.push(`UPI ${formatCurrency(st.upiAmt)}`);
+          if (st.otherAmt > 0) breakdownParts.push(`Other ${formatCurrency(st.otherAmt)}`);
           return `
             <div class="card" style="display:flex; flex-direction:column;">
               <div class="card-header">
@@ -94,10 +150,24 @@ window.UtsavPages.operators = (function () {
                 ${statusBadge(op.tokenStatus)}
               </div>
               <div class="card-body" style="display:flex; flex-direction:column; gap:12px; flex:1;">
-                <div style="display:flex; justify-content:space-between; font-size:0.8125rem;">
-                  <span style="color:var(--text-secondary);">Registrations Logged</span>
-                  <strong class="tabular-nums">${regCount}</strong>
+                <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;" data-op-stats="${op.id}">
+                  <div style="padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle);">
+                    <div style="font-size:0.72rem; color:var(--text-muted);">Registrations</div>
+                    <div style="font-size:1.05rem; font-weight:700;" class="tabular-nums">${st.uniquePlayers}</div>
+                    <div style="font-size:0.72rem; color:var(--text-secondary);">${st.entriesCount} event ${st.entriesCount === 1 ? 'entry' : 'entries'}</div>
+                  </div>
+                  <div style="padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-surface-subtle); border:1px solid var(--border-subtle);">
+                    <div style="font-size:0.72rem; color:var(--text-muted);">Payment Collected</div>
+                    <div style="font-size:1.05rem; font-weight:700; color:var(--success-text);" class="tabular-nums">${formatCurrency(st.collected)}</div>
+                    <div style="font-size:0.72rem; color:var(--text-secondary);">${breakdownParts.length ? escapeHtml(breakdownParts.join(' · ')) : 'No paid fee yet'}</div>
+                  </div>
                 </div>
+                ${st.pendingAmt > 0 ? `
+                  <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; padding:6px 10px; border-radius:var(--radius-sm); background:var(--warning-subtle); color:var(--warning-text); border:1px solid var(--warning-border);">
+                    <span>Pending Fee from this desk</span>
+                    <strong class="tabular-nums">${formatCurrency(st.pendingAmt)}</strong>
+                  </div>
+                ` : ''}
                 <div style="display:flex; justify-content:space-between; font-size:0.8125rem;">
                   <span style="color:var(--text-secondary);">Token Prefix</span>
                   <span class="mono" style="font-weight:600;">${escapeHtml(op.tokenCode)}</span>
