@@ -249,8 +249,9 @@ window.UtsavPages.results = (function () {
                         <td class="tabular-nums">Lane ${l.lane}</td>
                         <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p?.bibNumber || '—')}</td>
                         <td>
-                          <div class="cell-primary">${escapeHtml(p?.name || '—')}</div>
+                          <div class="cell-primary">${escapeHtml(p?.name || '—')}${p?.teamMembers?.length ? ` <span class="badge badge-info" style="font-size:0.68rem; margin-left:4px;">Team · ${p.teamMembers.length}</span>` : ''}</div>
                           <div class="cell-sub">${p?.ageCategory ? escapeHtml(p.ageCategory) : `${p?.age || ''} yrs`} · ${escapeHtml(p?.gender || '')}</div>
+                          ${p?.teamMembers?.length ? `<div class="cell-sub" style="max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p.teamMembers.join(', '))}</div>` : ''}
                           ${meta && meta.totalAttempts > 1 ? `<div style="margin-top:3px;"><span class="badge ${meta.remainingCount === 0 ? 'badge-success' : 'badge-accent'}" style="font-size:0.7rem;">Attempt #${meta.attemptNumber}/${meta.totalAttempts} · ${meta.playedCount} played · ${meta.remainingCount} left</span></div>` : ''}
                         </td>
                         <td>
@@ -334,8 +335,9 @@ window.UtsavPages.results = (function () {
             <div style="display:flex; align-items:center; gap:8px; min-width:0;">
               <span class="lane-pill">${l.lane}</span>
               <div style="min-width:0;">
-                <div class="cell-primary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p?.name || '—')}</div>
+                <div class="cell-primary" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p?.name || '—')}${p?.teamMembers?.length ? ` <span class="badge badge-info" style="font-size:0.65rem; padding:1px 6px;">Team · ${p.teamMembers.length}</span>` : ''}</div>
                 <div class="cell-sub mono">${escapeHtml(p?.bibNumber || '')} · <span class="save-dot ${isUnsaved ? 'unsaved' : ''}">${isUnsaved ? 'Unsaved' : 'Saved'}</span></div>
+                ${p?.teamMembers?.length ? `<div class="cell-sub" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p.teamMembers.join(', '))}</div>` : ''}
                 ${meta && meta.totalAttempts > 1 ? `<div style="margin-top:3px;"><span class="badge ${meta.remainingCount === 0 ? 'badge-success' : 'badge-accent'}" style="font-size:0.68rem;">Attempt #${meta.attemptNumber}/${meta.totalAttempts} · ${meta.playedCount} played · ${meta.remainingCount} left</span></div>` : ''}
               </div>
             </div>

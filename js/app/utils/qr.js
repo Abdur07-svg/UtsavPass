@@ -252,11 +252,16 @@ window.UtsavQR = (function () {
     const n = mat.length;
     const quiet = 2;
     const totalModules = n + quiet * 2;
-    const cell = Math.floor(sizePx / totalModules) || 4;
+    const cell = Math.max(4, Math.ceil((sizePx * 2) / totalModules));
     const actualSize = totalModules * cell;
 
     canvas.width = actualSize;
     canvas.height = actualSize;
+    if (canvas.style) {
+      canvas.style.width = `${sizePx}px`;
+      canvas.style.height = `${sizePx}px`;
+      canvas.style.imageRendering = 'pixelated';
+    }
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, actualSize, actualSize);

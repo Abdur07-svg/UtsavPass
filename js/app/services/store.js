@@ -130,11 +130,11 @@ window.UtsavStore = (function () {
   }
 
   function getTheme() {
-    try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (_) { return 'light'; }
+    return 'light';
   }
 
-  function setTheme(theme) {
-    const val = theme === 'dark' ? 'dark' : 'light';
+  function setTheme() {
+    const val = 'light';
     try { localStorage.setItem(THEME_KEY, val); } catch (_) {}
     if (typeof document !== 'undefined' && document.documentElement) {
       document.documentElement.setAttribute('data-theme', val);
@@ -143,7 +143,7 @@ window.UtsavStore = (function () {
   }
 
   function toggleTheme() {
-    return setTheme(getTheme() === 'dark' ? 'light' : 'dark');
+    return setTheme('light');
   }
 
   function isSidebarCollapsed() {
@@ -327,6 +327,9 @@ window.UtsavStore = (function () {
         genderRule: c.gender_rule || 'all',
         resultUnit: c.result_unit || 'time_seconds',
         rankingOrder: c.ranking_order || 'asc',
+        isTeamEvent: Boolean(c.is_team_event),
+        teamSizeMin: Math.max(2, Number(c.team_size_min || 2)),
+        teamSizeMax: Math.max(2, Number(c.team_size_max || 11)),
         scheduleTime: c.schedule_time || '',
         venueSpot: c.venue_spot || ''
       };
@@ -391,7 +394,8 @@ window.UtsavStore = (function () {
       dob: p.date_of_birth || null,
       gender: p.gender,
       phone: p.contact_phone || '',
-      village: p.village_en || ''
+      village: p.village_en || '',
+      teamMembers: Array.isArray(p.team_members) ? p.team_members.map(m => String(m || '').trim()).filter(Boolean) : []
     }));
 
     const regsById = new Map((regRes.data || []).map(r => [r.id, r]));
@@ -789,6 +793,8 @@ window.UtsavStore = (function () {
             heat_name: h?.name || '',
             bib_number: p?.bibNumber || '',
             participant_name: p?.name || '',
+            team_members: Array.isArray(p?.teamMembers) ? p.teamMembers : [],
+            is_team_event: Boolean(c?.isTeamEvent),
             raw_value: r.rawValue,
             rank: r.rank,
             status: r.status,
@@ -822,6 +828,9 @@ window.UtsavStore = (function () {
             name_bn: c.nameBn || '',
             category_group: c.categoryGroup || 'Sports',
             gender_rule: c.genderRule || 'all',
+            is_team_event: Boolean(c.isTeamEvent),
+            team_size_min: Math.max(2, Number(c.teamSizeMin || 2)),
+            team_size_max: Math.max(2, Number(c.teamSizeMax || 11)),
             schedule_time: c.scheduleTime || '',
             venue_spot: c.venueSpot || '',
             heats_count: compHeats.length,
@@ -1011,11 +1020,21 @@ window.UtsavStore = (function () {
     return { openDate, closeDate };
   }
 
+  function normalizeTeamMembers(rawInput) {
+    const arr = Array.isArray(rawInput)
+      ? rawInput
+      : String(rawInput || '').split(/[\n,;]+/);
+    return arr.map(s => String(s || '').trim()).filter(Boolean);
+  }
+
   async function saveCompetition(payload) {
     const s = getState();
     const festId = payload.festivalId || activeFestId();
     const isPaid = Boolean(payload.isPaid);
     const feeAmount = isPaid ? Math.max(1, Number(payload.feeAmount || 0)) : 0;
+    const isTeamEvent = Boolean(payload.isTeamEvent);
+    const teamSizeMin = Math.max(2, Math.min(50, Math.floor(Number(payload.teamSizeMin || 2))));
+    const teamSizeMax = Math.max(teamSizeMin, Math.min(50, Math.floor(Number(payload.teamSizeMax || 11))));
     const defDates = getDefaultCompetitionDates();
     const lockedOpenDate = defDates.openDate;
     const lockedCloseDate = defDates.closeDate;
@@ -1061,13 +1080,16 @@ window.UtsavStore = (function () {
         min_age: Number.isFinite(Number(payload.minAge)) ? Number(payload.minAge) : 5,
         max_age: Number.isFinite(Number(payload.maxAge)) ? Number(payload.maxAge) : 60,
         open_date: lockedOpenDate,
-        close_date: lockedCloseDate
+        close_date: lockedCloseDate,
+        is_team_event: isTeamEvent,
+        team_size_min: teamSizeMin,
+        team_size_max: teamSizeMax
       };
       let fallbackUsed = false;
       let res = payload.id
         ? await window.UtsavSupabase.update('competitions', `id=eq.${encodeURIComponent(payload.id)}&festival_id=eq.${encodeURIComponent(festId)}`, dbRow)
         : await window.UtsavSupabase.insert('competitions', dbRow);
-      if (!res.ok && /min_age|max_age|open_date|close_date|schema cache/i.test(String(res.error || ''))) {
+      if (!res.ok && /min_age|max_age|open_date|close_date|is_team_event|team_size|schema cache/i.test(String(res.error || ''))) {
         fallbackUsed = true;
         res = payload.id
           ? await window.UtsavSupabase.update('competitions', `id=eq.${encodeURIComponent(payload.id)}&festival_id=eq.${encodeURIComponent(festId)}`, baseRow)
@@ -1079,7 +1101,7 @@ window.UtsavStore = (function () {
         ok: true,
         competition: res.data?.[0],
         schemaWarning: fallbackUsed
-          ? 'Run 028_competition_age_and_window_columns.sql in Supabase SQL Editor so Min/Max Age & Open/Close dates persist.'
+          ? 'Run 028 & 032 SQL migrations in Supabase SQL Editor so Team Size, Age, and Open/Close dates persist.'
           : ''
       };
     }
@@ -1094,6 +1116,9 @@ window.UtsavStore = (function () {
           code: finalCode,
           isPaid,
           feeAmount,
+          isTeamEvent,
+          teamSizeMin,
+          teamSizeMax,
           openDate: lockedOpenDate,
           closeDate: lockedCloseDate
         };
@@ -1110,6 +1135,9 @@ window.UtsavStore = (function () {
       status: payload.status || 'active',
       isPaid,
       feeAmount,
+      isTeamEvent,
+      teamSizeMin,
+      teamSizeMax,
       capacity: Number(payload.capacity || 50),
       minAge: Number(payload.minAge || 5),
       maxAge: Number(payload.maxAge || 60),
@@ -1316,13 +1344,18 @@ window.UtsavStore = (function () {
     const festId = festivalId || activeFestId();
     const s = getState();
     const comps = getCompetitions(festId);
-    const isFreeComp = (compId) => {
+    const isFreeUnpaidComp = (compId) => {
       const c = comps.find(x => x.id === compId);
       return !c || !c.isPaid || Number(c.feeAmount || 0) <= 0;
+    };
+    const isFreeCountedSoloComp = (compId) => {
+      const c = comps.find(x => x.id === compId);
+      return (!c || !c.isTeamEvent) && isFreeUnpaidComp(compId);
     };
     const normName = String(name || '').trim().toLowerCase();
     const normPhone = String(phone || '').replace(/\D/g, '');
     const priorFreeCompIds = new Set();
+    const priorFreeSoloCompIds = new Set();
 
     if (!normName || !ageCategoryId) {
       return { priorFreeCompIds, priorFreeCount: 0 };
@@ -1342,18 +1375,20 @@ window.UtsavStore = (function () {
       const ptAcId = pt.ageCategoryId || (ageCats.find(a => a.label === pt.ageCategory)?.id || '');
       if (!matchesIdentity(pt.name, ptAcId, pt.gender, pt.phone)) continue;
       for (const r of s.registrations.filter(x => x.festivalId === festId && x.participantId === pt.id)) {
-        if (isFreeComp(r.competitionId)) priorFreeCompIds.add(r.competitionId);
+        if (isFreeUnpaidComp(r.competitionId)) priorFreeCompIds.add(r.competitionId);
+        if (isFreeCountedSoloComp(r.competitionId)) priorFreeSoloCompIds.add(r.competitionId);
       }
     }
 
     for (const q of (deskQuickLookup || [])) {
       if (!matchesIdentity(q.participantName, q.ageCategoryId, q.gender, q.phone)) continue;
       for (const cid of (q.competitionIds || [])) {
-        if (isFreeComp(cid)) priorFreeCompIds.add(cid);
+        if (isFreeUnpaidComp(cid)) priorFreeCompIds.add(cid);
+        if (isFreeCountedSoloComp(cid)) priorFreeSoloCompIds.add(cid);
       }
     }
 
-    return { priorFreeCompIds, priorFreeCount: priorFreeCompIds.size };
+    return { priorFreeCompIds, priorFreeCount: priorFreeSoloCompIds.size };
   }
 
   function getAttemptMetaMap(festId = activeFestId()) {
@@ -1487,14 +1522,33 @@ window.UtsavStore = (function () {
       phone: phoneCheck.normalized || ''
     });
 
+    const cleanTeamMembers = normalizeTeamMembers(participantData.teamMembers);
     const matchedEntries = [];
-    let selectedFreeCount = 0;
+    let selectedFreeSoloCount = 0;
+    let hasTeamComp = false;
+    let hasSoloComp = false;
     for (const compId of selectedCompetitionIds) {
       const comp = getCompetitions(fest.id).find(c => c.id === compId);
       if (!comp) return { ok: false, error: 'Selected competition not found.' };
+      if (comp.isTeamEvent) {
+        hasTeamComp = true;
+        const minM = Math.max(2, Number(comp.teamSizeMin || 2));
+        const maxM = Math.max(minM, Number(comp.teamSizeMax || 11));
+        if (cleanTeamMembers.length < minM || cleanTeamMembers.length > maxM) {
+          return {
+            ok: false,
+            error: `Team event "${comp.name}" requires ${minM} to ${maxM} member names (entered ${cleanTeamMembers.length}).`
+          };
+        }
+      } else {
+        hasSoloComp = true;
+      }
+      if (hasTeamComp && hasSoloComp) {
+        return { ok: false, error: 'Team/Group events and Individual events must be registered separately.' };
+      }
       const isPaidComp = Boolean(comp.isPaid) && Number(comp.feeAmount || 0) > 0;
       if (!isPaidComp) {
-        selectedFreeCount++;
+        if (!comp.isTeamEvent) selectedFreeSoloCount++;
         if (!overrideLimit && freeSummary.priorFreeCompIds.has(comp.id)) {
           return {
             ok: false,
@@ -1508,16 +1562,20 @@ window.UtsavStore = (function () {
           ok: false,
           error: match.ambiguous
             ? `${comp.name}: ${match.reason}`
-            : `Participant (${ageCatObj.label}, ${participantData.gender}) is not eligible for "${comp.name}".`
+            : `${comp.isTeamEvent ? 'Team' : 'Participant'} (${ageCatObj.label}, ${participantData.gender}) is not eligible for "${comp.name}".`
         };
       }
       matchedEntries.push({ comp, cat: match.category });
     }
 
-    if (!overrideLimit && (freeSummary.priorFreeCount + selectedFreeCount) > fest.maxCompetitionsPerParticipant) {
+    if (hasTeamComp && hasSoloComp) {
+      return { ok: false, error: 'Team/Group events and Individual events must be registered separately.' };
+    }
+
+    if (!overrideLimit && (freeSummary.priorFreeCount + selectedFreeSoloCount) > fest.maxCompetitionsPerParticipant) {
       return {
         ok: false,
-        error: `Free event limit reached: maximum ${fest.maxCompetitionsPerParticipant} Free competitions allowed (Paid events can still be added).`
+        error: `Free event limit reached: maximum ${fest.maxCompetitionsPerParticipant} Free solo competitions allowed (Paid & Team events are separate).`
       };
     }
 
@@ -1566,7 +1624,7 @@ window.UtsavStore = (function () {
 
       for (let rIdx = 0; rIdx < roundCompLists.length; rIdx++) {
         const compIdsForRound = roundCompLists[rIdx];
-        const rpcRes = await window.UtsavSupabase.rpc('create_registration_with_payment', {
+        const rpcPayload = {
           p_festival_id: fest.id,
           p_raw_operator_token: tokenToSend,
           p_name: participantData.name.trim(),
@@ -1580,7 +1638,9 @@ window.UtsavStore = (function () {
           p_confirm_payment_received: Boolean(confirmPaymentReceived),
           p_override_limit: rIdx === 0 ? Boolean(overrideLimit) : false,
           p_override_reason: rIdx === 0 ? (overrideReason || null) : null
-        }, { scope });
+        };
+        if (hasTeamComp) rpcPayload.p_team_members = cleanTeamMembers;
+        const rpcRes = await window.UtsavSupabase.rpc('create_registration_with_payment', rpcPayload, { scope });
 
         if (!rpcRes.ok || !rpcRes.data?.ok) {
           if (rIdx > 0 && scope === 'controller') await loadFestivalDataFromSupabase(fest.id);
@@ -1653,14 +1713,15 @@ window.UtsavStore = (function () {
       const participant = {
         id: window.UtsavHelpers.generateId('part'),
         festivalId: fest.id,
-        bibNumber: `${fest.code.slice(0, 2).toUpperCase()}-${nextBibNum}`,
+        bibNumber: `${fest.code.slice(0, 2).toUpperCase()}-${hasTeamComp ? 'T' : ''}${nextBibNum}`,
         name: participantData.name.trim(),
         ageCategoryId: ageCatObj.id,
         ageCategory: ageCatObj.label,
         age: null,
         gender: participantData.gender,
         phone: phoneCheck.normalized,
-        village: (participantData.village || '').trim()
+        village: (participantData.village || '').trim(),
+        teamMembers: hasTeamComp ? cleanTeamMembers : []
       };
       s.participants.unshift(participant);
       if (!primaryParticipant) primaryParticipant = participant;
@@ -2552,6 +2613,7 @@ window.UtsavStore = (function () {
     getAgeCategories,
     resolveCompetitionCategoryMatch,
     matchCategoryForParticipant,
+    normalizeTeamMembers,
     getParticipantFreeEventSummary,
     getAttemptMetaMap,
     createRegistrationBatch,

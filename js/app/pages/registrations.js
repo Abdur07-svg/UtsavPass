@@ -31,6 +31,7 @@ window.UtsavPages.registrations = (function () {
       return {
         ...r,
         participantName: part ? part.name : 'Unknown',
+        teamMembers: Array.isArray(part?.teamMembers) ? part.teamMembers : [],
         bibNumber: part ? part.bibNumber : '—',
         competitionName: comp ? comp.name : '—',
         categoryName: cat ? cat.name : '—',
@@ -130,8 +131,8 @@ window.UtsavPages.registrations = (function () {
                   <tr>
                     <td class="mono" style="font-size:0.8125rem; font-weight:500;">${escapeHtml(r.regNumber)}</td>
                     <td>
-                      <div class="cell-primary">${escapeHtml(r.participantName)}</div>
-                      <div class="cell-sub mono">${escapeHtml(r.bibNumber)}</div>
+                      <div class="cell-primary">${escapeHtml(r.participantName)}${r.teamMembers.length > 0 ? ` <span class="badge badge-info" style="font-size:0.68rem; margin-left:4px;">Team · ${r.teamMembers.length}</span>` : ''}</div>
+                      <div class="cell-sub mono">${escapeHtml(r.bibNumber)}${r.teamMembers.length > 0 ? ` · ${escapeHtml(r.teamMembers.slice(0, 3).join(', '))}${r.teamMembers.length > 3 ? '…' : ''}` : ''}</div>
                     </td>
                     <td>
                       <div class="cell-primary">${escapeHtml(r.competitionName)}</div>
@@ -155,7 +156,7 @@ window.UtsavPages.registrations = (function () {
               <div class="mobile-item-card">
                 <div class="mobile-item-top">
                   <div style="min-width:0;">
-                    <div class="cell-primary">${escapeHtml(r.participantName)}</div>
+                    <div class="cell-primary">${escapeHtml(r.participantName)}${r.teamMembers.length > 0 ? ` <span class="badge badge-info" style="font-size:0.68rem; margin-left:4px;">Team · ${r.teamMembers.length}</span>` : ''}</div>
                     <div class="cell-sub mono">${escapeHtml(r.regNumber)} · ${escapeHtml(r.bibNumber)}</div>
                   </div>
                   ${statusBadge(r.paymentStatus)}
@@ -238,7 +239,8 @@ window.UtsavPages.registrations = (function () {
       subtitle: `${comp ? comp.name : ''} · ${cat ? cat.name : ''}`,
       bodyHtml: `
         <div class="detail-list">
-          <div class="detail-row"><span class="detail-key">Participant</span><span class="detail-val">${escapeHtml(part?.name || '—')} (${escapeHtml(part?.bibNumber || '')})</span></div>
+          <div class="detail-row"><span class="detail-key">${part?.teamMembers?.length ? 'Team / Group' : 'Participant'}</span><span class="detail-val">${escapeHtml(part?.name || '—')} (${escapeHtml(part?.bibNumber || '')})</span></div>
+          ${part?.teamMembers?.length ? `<div class="detail-row"><span class="detail-key">Team Members (${part.teamMembers.length})</span><span class="detail-val">${escapeHtml(part.teamMembers.join(', '))}</span></div>` : ''}
           <div class="detail-row"><span class="detail-key">Age Category / Gender</span><span class="detail-val">${escapeHtml(part?.ageCategory || `${part?.age} yrs`)} · ${escapeHtml(part?.gender || '')}</span></div>
           <div class="detail-row"><span class="detail-key">Mobile Number</span><span class="detail-val mono">${escapeHtml(part?.phone || 'Not provided')}</span></div>
           <div class="detail-row"><span class="detail-key">Competition</span><span class="detail-val">${escapeHtml(comp?.name || '—')}</span></div>
@@ -307,6 +309,8 @@ window.UtsavPages.registrations = (function () {
     let quickSearch = '';
     let ageDropdownOpen = false;
     const draft = {
+      entryMode: initialPrefill?.teamMembers?.length ? 'team' : 'solo',
+      teamMembersText: Array.isArray(initialPrefill?.teamMembers) ? initialPrefill.teamMembers.join(', ') : '',
       name: initialPrefill?.name || '',
       phone: initialPrefill?.phone || '',
       ageCategoryId: initialPrefill?.ageCategoryId || '',
@@ -381,9 +385,29 @@ window.UtsavPages.registrations = (function () {
           ` : ''}
           <div class="form-grid">
             <div class="form-group span-full">
-              <label class="form-label">Participant Full Name <span class="req">*</span></label>
-              <input type="text" id="wiz-name" class="form-control" value="${escapeHtml(draft.name)}" placeholder="e.g. Anirban Chakraborty" required>
+              <label class="form-label">Entry Type <span class="req">*</span></label>
+              <div class="segmented-control">
+                <button type="button" class="seg-btn ${draft.entryMode !== 'team' ? 'active' : ''}" data-wiz-entry-mode="solo">Individual Player</button>
+                <button type="button" class="seg-btn ${draft.entryMode === 'team' ? 'active' : ''}" data-wiz-entry-mode="team">Team / Group</button>
+              </div>
             </div>
+            <div class="form-group span-full">
+              <label class="form-label">${draft.entryMode === 'team' ? 'Team / Group Name' : 'Participant Full Name'} <span class="req">*</span></label>
+              <input type="text" id="wiz-name" class="form-control" value="${escapeHtml(draft.name)}" placeholder="${draft.entryMode === 'team' ? 'e.g. Red Tigers Club / Team A' : 'e.g. Anirban Chakraborty'}" required>
+            </div>
+            ${draft.entryMode === 'team' ? (() => {
+              const parsedMembers = window.UtsavStore.normalizeTeamMembers(draft.teamMembersText);
+              return `
+                <div class="form-group span-full">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <label class="form-label" style="margin:0;">Team Member Names <span class="req">*</span></label>
+                    <span class="badge ${parsedMembers.length >= 2 ? 'badge-success' : 'badge-neutral'}" id="wiz-member-count">${parsedMembers.length} member${parsedMembers.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <textarea id="wiz-team-members" class="form-control" rows="3" style="height:auto; min-height:76px; padding-top:8px;" placeholder="Write member names separated by comma or new line (e.g. Rahul Das, Suman Roy, Bikram Sen, Arjun Pal)">${escapeHtml(draft.teamMembersText)}</textarea>
+                  <span class="form-hint">Team events stay outside the 3-event individual Free limit.</span>
+                </div>
+              `;
+            })() : ''}
             <div class="form-group">
               <label class="form-label">Age Category <span class="req">*</span></label>
               <div class="searchable-select ${ageDropdownOpen ? 'open' : ''}" id="wiz-age-dropdown">
@@ -430,7 +454,29 @@ window.UtsavPages.registrations = (function () {
           draft.name = bodyEl.querySelector('#wiz-name').value;
           draft.phone = bodyEl.querySelector('#wiz-phone').value;
           draft.village = bodyEl.querySelector('#wiz-village').value;
+          const tmEl = bodyEl.querySelector('#wiz-team-members');
+          if (tmEl) draft.teamMembersText = tmEl.value;
         };
+
+        bodyEl.querySelectorAll('[data-wiz-entry-mode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            sync1();
+            draft.entryMode = btn.dataset.wizEntryMode === 'team' ? 'team' : 'solo';
+            draft.selectedIds.clear();
+            draft.paidQuantities = {};
+            renderStep();
+          });
+        });
+
+        bodyEl.querySelector('#wiz-team-members')?.addEventListener('input', (e) => {
+          draft.teamMembersText = e.target.value;
+          const countEl = bodyEl.querySelector('#wiz-member-count');
+          if (countEl) {
+            const cnt = window.UtsavStore.normalizeTeamMembers(draft.teamMembersText).length;
+            countEl.textContent = `${cnt} member${cnt === 1 ? '' : 's'}`;
+            countEl.className = `badge ${cnt >= 2 ? 'badge-success' : 'badge-neutral'}`;
+          }
+        });
 
         bodyEl.querySelector('#wiz-quick-search')?.addEventListener('input', (e) => {
           sync1();
@@ -503,7 +549,11 @@ window.UtsavPages.registrations = (function () {
         footerEl.querySelector('#wiz-cancel').addEventListener('click', closeModal);
         footerEl.querySelector('#wiz-next-1').addEventListener('click', () => {
           sync1();
-          if (!draft.name.trim()) { toast('Name Required', 'Enter participant full name.', 'warning'); return; }
+          if (!draft.name.trim()) { toast('Name Required', draft.entryMode === 'team' ? 'Enter Team / Group name.' : 'Enter participant full name.', 'warning'); return; }
+          if (draft.entryMode === 'team' && window.UtsavStore.normalizeTeamMembers(draft.teamMembersText).length < 2) {
+            toast('Team Members Required', 'Enter at least 2 member names separated by comma or new line.', 'warning');
+            return;
+          }
           if (!draft.ageCategoryId) { toast('Age Category Required', 'Select an age category.', 'warning'); return; }
           const phoneChk = validateOptionalPhone(draft.phone);
           if (!phoneChk.valid) { toast('Invalid Mobile Number', phoneChk.error, 'warning'); return; }
@@ -511,6 +561,8 @@ window.UtsavPages.registrations = (function () {
           renderStep();
         });
       } else if (step === 2) {
+        const isTeamMode = draft.entryMode === 'team';
+        const teamMembersArr = isTeamMode ? window.UtsavStore.normalizeTeamMembers(draft.teamMembersText) : [];
         const matchingComps = comps.filter(c => !compQuery || c.name.toLowerCase().includes(compQuery.toLowerCase()));
         const freeSummary = window.UtsavStore.getParticipantFreeEventSummary({
           festivalId: fest.id,
@@ -533,10 +585,13 @@ window.UtsavPages.registrations = (function () {
           const raw = Number(draft.paidQuantities[cid] || 1);
           return Number.isFinite(raw) ? Math.min(20, Math.max(1, Math.floor(raw))) : 1;
         };
-        const selectedFreeCount = [...draft.selectedIds].filter(cid => !isCompPaid(comps.find(x => x.id === cid))).length;
+        const selectedFreeCount = [...draft.selectedIds].filter(cid => {
+          const c = comps.find(x => x.id === cid);
+          return c && !c.isTeamEvent && !isCompPaid(c);
+        }).length;
         const selectedPaidIds = [...draft.selectedIds].filter(cid => isCompPaid(comps.find(x => x.id === cid)));
         const selectedPaidEntries = selectedPaidIds.reduce((sum, cid) => sum + getPaidQty(cid), 0);
-        const totalSelectedEntries = selectedFreeCount + selectedPaidEntries;
+        const totalSelectedEntries = [...draft.selectedIds].reduce((sum, cid) => sum + getPaidQty(cid), 0);
         const totalFreeUsed = freeSummary.priorFreeCount + selectedFreeCount;
 
         bodyEl.innerHTML = stepperHtml + `
@@ -545,22 +600,28 @@ window.UtsavPages.registrations = (function () {
               ${icon('search')}
               <input type="text" id="wiz-comp-search" class="form-control" placeholder="Search competitions..." value="${escapeHtml(compQuery)}">
             </div>
-            <span class="badge badge-accent">Free ${totalFreeUsed}/${fest.maxCompetitionsPerParticipant} · Paid ${selectedPaidEntries > selectedPaidIds.length ? `${selectedPaidIds.length} (${selectedPaidEntries} entries)` : selectedPaidIds.length}</span>
+            <span class="badge badge-accent">${isTeamMode ? `Team (${teamMembersArr.length} members) · Exempt from Free-3 cap` : `Free ${totalFreeUsed}/${fest.maxCompetitionsPerParticipant} · Paid ${selectedPaidEntries > selectedPaidIds.length ? `${selectedPaidIds.length} (${selectedPaidEntries} entries)` : selectedPaidIds.length}`}</span>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:0.75rem; color:var(--text-secondary);"><strong>${escapeHtml(selectedAgeCat?.label || '')}</strong> · ${draft.gender} · Max ${fest.maxCompetitionsPerParticipant} Free (Paid events allow bulk Qty)</span>
-            <label class="switch" style="font-size:0.75rem;">
-              <input type="checkbox" id="wiz-override" ${draft.overrideLimit ? 'checked' : ''}>
-              <span class="switch-track"></span>
-              <span>Override Limit</span>
-            </label>
+            <span style="font-size:0.75rem; color:var(--text-secondary);"><strong>${escapeHtml(selectedAgeCat?.label || '')}</strong> · ${draft.gender} · ${isTeamMode ? 'Showing Team / Group events' : `Max ${fest.maxCompetitionsPerParticipant} Free solo events (Team & Paid separate)`}</span>
+            ${!isTeamMode ? `
+              <label class="switch" style="font-size:0.75rem;">
+                <input type="checkbox" id="wiz-override" ${draft.overrideLimit ? 'checked' : ''}>
+                <span class="switch-track"></span>
+                <span>Override Limit</span>
+              </label>
+            ` : ''}
           </div>
           <div class="comp-select-grid" style="max-height:40vh; overflow-y:auto; padding:2px;">
             ${matchingComps.map(c => {
               const match = window.UtsavStore.resolveCompetitionCategoryMatch(c.id, selectedAgeCat, draft.gender, fest.id);
               const paid = isCompPaid(c);
+              const formatMismatch = isTeamMode ? !c.isTeamEvent : Boolean(c.isTeamEvent);
+              const teamMin = Math.max(2, Number(c.teamSizeMin || 2));
+              const teamMax = Math.max(teamMin, Number(c.teamSizeMax || 11));
+              const sizeBad = isTeamMode && c.isTeamEvent && (teamMembersArr.length < teamMin || teamMembersArr.length > teamMax);
               const alreadyFreeTaken = !draft.overrideLimit && !paid && freeSummary.priorFreeCompIds.has(c.id);
-              const eligible = match.eligible && !alreadyFreeTaken;
+              const eligible = match.eligible && !alreadyFreeTaken && !formatMismatch && !sizeBad;
               const selected = draft.selectedIds.has(c.id);
               if (!eligible && selected) {
                 draft.selectedIds.delete(c.id);
@@ -568,15 +629,22 @@ window.UtsavPages.registrations = (function () {
               }
               const qty = paid && selected ? getPaidQty(c.id) : 1;
               return `
-                <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-wiz-comp="${c.id}" data-eligible="${eligible}" data-comp-paid="${paid}">
+                <div class="comp-option-card ${selected ? 'selected' : ''} ${!eligible ? 'disabled' : ''}" data-wiz-comp="${c.id}" data-eligible="${eligible}" data-comp-paid="${paid}" data-comp-team="${Boolean(c.isTeamEvent)}">
                   <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                     <strong style="font-size:0.875rem;">${escapeHtml(c.name)}</strong>
-                    <span class="badge ${paid ? 'badge-accent' : 'badge-neutral'}">${paid ? formatCurrency(c.feeAmount) : 'Free'}</span>
+                    <div style="display:flex; gap:4px; align-items:center;">
+                      ${c.isTeamEvent ? `<span class="badge badge-info">Team ${teamMin}–${teamMax}</span>` : ''}
+                      <span class="badge ${paid ? 'badge-accent' : 'badge-neutral'}">${paid ? formatCurrency(c.feeAmount) : 'Free'}</span>
+                    </div>
                   </div>
                   <div style="font-size:0.75rem; color:${eligible ? 'var(--success-text)' : 'var(--danger)'};">
-                    ${alreadyFreeTaken
-                      ? 'Already registered (only Paid events repeat)'
-                      : (match.eligible ? `Division: ${escapeHtml(match.category.name)}${paid ? ' · Repeatable' : ''}` : escapeHtml(match.reason || 'Ineligible for selected age/gender'))}
+                    ${formatMismatch
+                      ? (c.isTeamEvent ? 'Team/Group event — switch to Team / Group in Step 1' : 'Individual event — switch to Individual Player in Step 1')
+                      : sizeBad
+                        ? `Needs ${teamMin}–${teamMax} members (entered ${teamMembersArr.length})`
+                        : alreadyFreeTaken
+                          ? 'Already registered (only Paid events repeat)'
+                          : (match.eligible ? `Division: ${escapeHtml(match.category.name)}${paid ? ' · Repeatable' : ''}${c.isTeamEvent ? ' · No Free-3 cap' : ''}` : escapeHtml(match.reason || 'Ineligible for selected age/gender'))}
                   </div>
                   ${selected && paid ? `
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding-top:8px; border-top:1px dashed var(--border-subtle);" data-wiz-qty-wrap>
@@ -604,7 +672,7 @@ window.UtsavPages.registrations = (function () {
           const inp = bodyEl.querySelector('#wiz-comp-search');
           if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
         });
-        bodyEl.querySelector('#wiz-override').addEventListener('change', (e) => { draft.overrideLimit = e.target.checked; renderStep(); });
+        bodyEl.querySelector('#wiz-override')?.addEventListener('change', (e) => { draft.overrideLimit = e.target.checked; renderStep(); });
         bodyEl.querySelectorAll('[data-wiz-qty-dec]').forEach(btn => {
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -631,9 +699,13 @@ window.UtsavPages.registrations = (function () {
               draft.selectedIds.delete(cid);
               delete draft.paidQuantities[cid];
             } else {
-              const curSelectedFree = [...draft.selectedIds].filter(id => !isCompPaid(comps.find(x => x.id === id))).length;
-              if (!draft.overrideLimit && !isPaid && (freeSummary.priorFreeCount + curSelectedFree) >= fest.maxCompetitionsPerParticipant) {
-                toast('Free Limit Reached', `Max ${fest.maxCompetitionsPerParticipant} Free competitions without override. Paid events can still be added!`, 'warning');
+              const curSelectedFree = [...draft.selectedIds].filter(id => {
+                const c = comps.find(x => x.id === id);
+                return c && !c.isTeamEvent && !isCompPaid(c);
+              }).length;
+              const isTeamEv = card.dataset.compTeam === 'true';
+              if (!draft.overrideLimit && !isPaid && !isTeamEv && (freeSummary.priorFreeCount + curSelectedFree) >= fest.maxCompetitionsPerParticipant) {
+                toast('Free Limit Reached', `Max ${fest.maxCompetitionsPerParticipant} Free solo competitions without override. Paid & Team events are separate!`, 'warning');
                 return;
               }
               draft.selectedIds.add(cid);
@@ -674,7 +746,8 @@ window.UtsavPages.registrations = (function () {
 
         bodyEl.innerHTML = stepperHtml + `
           <div class="detail-list" style="background:var(--bg-surface-subtle); padding:12px 14px; border-radius:var(--radius-md); border:1px solid var(--border-subtle); margin-bottom:14px;">
-            <div class="detail-row"><span class="detail-key">Participant</span><span class="detail-val">${escapeHtml(draft.name)}</span></div>
+            <div class="detail-row"><span class="detail-key">${draft.entryMode === 'team' ? 'Team / Group' : 'Participant'}</span><span class="detail-val">${escapeHtml(draft.name)}</span></div>
+            ${draft.entryMode === 'team' ? `<div class="detail-row"><span class="detail-key">Members (${window.UtsavStore.normalizeTeamMembers(draft.teamMembersText).length})</span><span class="detail-val">${escapeHtml(window.UtsavStore.normalizeTeamMembers(draft.teamMembersText).join(', '))}</span></div>` : ''}
             <div class="detail-row"><span class="detail-key">Age Category / Gender</span><span class="detail-val">${escapeHtml(selectedAgeCat?.label || '')} · ${draft.gender}</span></div>
             <div class="detail-row"><span class="detail-key">Mobile Number</span><span class="detail-val mono">${escapeHtml(draft.phone || 'Not provided')}</span></div>
             <div class="detail-row"><span class="detail-key">Total Payable</span><span class="detail-val" style="font-size:1.05rem;">${totalFee > 0 ? formatCurrency(totalFee) : 'Not Required (Free)'}</span></div>
@@ -781,7 +854,8 @@ window.UtsavPages.registrations = (function () {
               phone: draft.phone,
               ageCategoryObj: selectedAgeCat,
               gender: draft.gender,
-              village: draft.village
+              village: draft.village,
+              teamMembers: draft.entryMode === 'team' ? window.UtsavStore.normalizeTeamMembers(draft.teamMembersText) : []
             },
             selectedCompetitionIds: [...draft.selectedIds],
             paidQuantities: { ...draft.paidQuantities },
@@ -820,7 +894,8 @@ window.UtsavPages.registrations = (function () {
             <p style="font-size:0.875rem; color:var(--text-secondary);">Reg #: <strong class="mono">${escapeHtml(r.registrations[0].reg.regNumber)}</strong> · Bib${allBibs.length > 1 ? 's' : ''}: <strong class="mono">${escapeHtml(allBibs.join(', '))}</strong></p>
           </div>
           <div class="detail-list" style="background:var(--bg-surface-subtle); padding:12px 14px; border-radius:var(--radius-md);">
-            <div class="detail-row"><span class="detail-key">Participant</span><span class="detail-val">${escapeHtml(r.participant.name)}</span></div>
+            <div class="detail-row"><span class="detail-key">${r.participant.teamMembers?.length ? 'Team / Group' : 'Participant'}</span><span class="detail-val">${escapeHtml(r.participant.name)}</span></div>
+            ${r.participant.teamMembers?.length ? `<div class="detail-row"><span class="detail-key">Members (${r.participant.teamMembers.length})</span><span class="detail-val">${escapeHtml(r.participant.teamMembers.join(', '))}</span></div>` : ''}
             <div class="detail-row"><span class="detail-key">Age Category</span><span class="detail-val">${escapeHtml(r.participant.ageCategory)}</span></div>
             <div class="detail-row"><span class="detail-key">Entries Created</span><span class="detail-val">${r.registrations.length}</span></div>
             <div class="detail-row"><span class="detail-key">Payment Status</span><span class="detail-val">${statusBadge(r.paymentStatus)}</span></div>
@@ -859,6 +934,7 @@ window.UtsavPages.registrations = (function () {
         });
         footerEl.querySelector('#wiz-another').addEventListener('click', () => {
           draft.name = ''; draft.phone = ''; draft.ageCategoryId = ''; draft.village = '';
+          draft.teamMembersText = '';
           draft.selectedIds.clear(); draft.paidQuantities = {}; draft.transactionRef = ''; draft.receipt = null;
           quickSearch = '';
           step = 1;

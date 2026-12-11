@@ -82,7 +82,7 @@ window.UtsavPages.competitions = (function () {
                   const hasWindow = Boolean(c.openDate || c.closeDate);
                   return `
                     <tr>
-                      <td><div class="cell-primary">${escapeHtml(c.name)}</div><div class="cell-sub">${escapeHtml(c.code)} · ${catCount} categories</div></td>
+                      <td><div class="cell-primary">${escapeHtml(c.name)}${c.isTeamEvent ? ` <span class="badge badge-info" style="margin-left:4px;">Team (${c.teamSizeMin || 2}–${c.teamSizeMax || 11})</span>` : ''}</div><div class="cell-sub">${escapeHtml(c.code)} · ${catCount} categories</div></td>
                       <td><div class="cell-primary">Age ${minAgeVal}–${maxAgeVal}</div><div class="cell-sub" style="text-transform:capitalize;">${escapeHtml(c.genderRule)}</div></td>
                       <td class="tabular-nums">${c.isPaid ? `<span class="badge badge-accent">${formatCurrency(c.feeAmount)}</span>` : `<span class="badge badge-neutral">Free ₹0</span>`}</td>
                       <td class="tabular-nums">${enrolled} / ${c.capacity}</td>
@@ -113,7 +113,7 @@ window.UtsavPages.competitions = (function () {
                 <div class="mobile-item-card">
                   <div class="mobile-item-top">
                     <div>
-                      <div class="cell-primary">${escapeHtml(c.name)}</div>
+                      <div class="cell-primary">${escapeHtml(c.name)}${c.isTeamEvent ? ` <span class="badge badge-info" style="margin-left:4px;">Team</span>` : ''}</div>
                       <div class="cell-sub">${escapeHtml(c.code)} · Age ${minAgeVal}–${maxAgeVal} · ${escapeHtml(c.genderRule)}</div>
                     </div>
                     ${statusBadge(c.status)}
@@ -287,6 +287,20 @@ window.UtsavPages.competitions = (function () {
             </select>
           </div>
           <div class="form-group">
+            <label class="form-label">Event Format</label>
+            <select name="isTeamEvent" id="comp-is-team" class="form-select">
+              <option value="false" ${!comp?.isTeamEvent ? 'selected' : ''}>Individual (Solo)</option>
+              <option value="true" ${comp?.isTeamEvent ? 'selected' : ''}>Team / Group</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Team Size (Min – Max)</label>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <input type="number" inputmode="numeric" name="teamSizeMin" id="comp-team-min" class="form-control" min="2" max="50" value="${comp?.teamSizeMin ?? 2}" ${!comp?.isTeamEvent ? 'disabled' : ''} placeholder="Min">
+              <input type="number" inputmode="numeric" name="teamSizeMax" id="comp-team-max" class="form-control" min="2" max="50" value="${comp?.teamSizeMax ?? 11}" ${!comp?.isTeamEvent ? 'disabled' : ''} placeholder="Max">
+            </div>
+          </div>
+          <div class="form-group">
             <label class="form-label">Status</label>
             <select name="status" class="form-select">
               ${['active', 'upcoming', 'completed'].map(st => `<option value="${st}" ${comp?.status === st ? 'selected' : ''}>${st.charAt(0).toUpperCase() + st.slice(1)}</option>`).join('')}
@@ -326,6 +340,16 @@ window.UtsavPages.competitions = (function () {
       feeInp.disabled = !paid;
       if (!paid) feeInp.value = 0; else if (Number(feeInp.value) <= 0) feeInp.value = 50;
     });
+    const isTeamSel = modal.querySelector('#comp-is-team');
+    const teamMinInp = modal.querySelector('#comp-team-min');
+    const teamMaxInp = modal.querySelector('#comp-team-max');
+    isTeamSel?.addEventListener('change', () => {
+      const isTeam = isTeamSel.value === 'true';
+      teamMinInp.disabled = !isTeam;
+      teamMaxInp.disabled = !isTeam;
+      if (isTeam && Number(teamMinInp.value) < 2) teamMinInp.value = 2;
+      if (isTeam && Number(teamMaxInp.value) < Number(teamMinInp.value)) teamMaxInp.value = Math.max(4, Number(teamMinInp.value));
+    });
     modal.querySelector('#comp-cancel').addEventListener('click', closeModal);
     modal.querySelector('#comp-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -333,12 +357,18 @@ window.UtsavPages.competitions = (function () {
       const isPaid = fd.get('isPaid') === 'true';
       const feeAmount = Number(fd.get('feeAmount') || 0);
       if (isPaid && feeAmount <= 0) { toast('Validation Error', 'Paid competitions need fee > 0.', 'danger'); return; }
+      const isTeamEvent = fd.get('isTeamEvent') === 'true';
+      const teamSizeMin = Math.max(2, Number(fd.get('teamSizeMin') || 2));
+      const teamSizeMax = Math.max(teamSizeMin, Number(fd.get('teamSizeMax') || 11));
       const res = await window.UtsavStore.saveCompetition({
         id: comp?.id,
         name: fd.get('name').trim(),
         code: fd.get('code').trim(),
         isPaid,
         feeAmount,
+        isTeamEvent,
+        teamSizeMin,
+        teamSizeMax,
         minAge: Number(fd.get('minAge')),
         maxAge: Number(fd.get('maxAge')),
         genderRule: fd.get('genderRule'),

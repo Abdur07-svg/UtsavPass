@@ -5,8 +5,13 @@ window.UtsavPublicLive = (function () {
   let bundle = null;
   let slug = '';
   let secret = '';
-  let filter = { competitionId: 'all', categoryId: 'all', search: '', schedule: 'all', scheduleOpen: true, page: 1, pageSize: 15 };
+  let filter = { activeTab: 'results', competitionId: 'all', categoryId: 'all', search: '', schedule: 'all', page: 1, pageSize: 15 };
   let donationAmount = 0;
+
+  function setTab(tab) {
+    filter.activeTab = tab === 'schedule' ? 'schedule' : (tab === 'donate' ? 'donate' : 'results');
+    render();
+  }
 
   async function init() {
     window.UtsavStore.setTheme(window.UtsavStore.getTheme());
@@ -15,28 +20,17 @@ window.UtsavPublicLive = (function () {
     slug = (params.get('festival') || params.get('slug') || params.get('token') || '').trim();
     secret = (params.get('secret') || '').trim();
 
-    document.getElementById('live-theme-btn')?.addEventListener('click', () => {
-      window.UtsavStore.toggleTheme();
-      updateThemeIcon();
-    });
-
     document.getElementById('live-refresh-btn')?.addEventListener('click', async () => {
       await loadAndRender();
       toast('Results Refreshed', 'Live standings updated.', 'success', 2000);
     });
 
     document.getElementById('live-header-donate-btn')?.addEventListener('click', () => {
-      openDonationModal();
+      setTab('donate');
+      window.scrollTo?.({ top: 0, behavior: 'smooth' });
     });
 
-    updateThemeIcon();
     await loadAndRender();
-  }
-
-  function updateThemeIcon() {
-    const btn = document.getElementById('live-theme-btn');
-    if (!btn) return;
-    btn.innerHTML = icon(window.UtsavStore.getTheme() === 'dark' ? 'sun' : 'moon');
   }
 
   async function loadAndRender() {
@@ -169,11 +163,22 @@ window.UtsavPublicLive = (function () {
         const q = filter.search.toLowerCase();
         if (
           !(r.participant_name || '').toLowerCase().includes(q) &&
-          !(r.bib_number || '').toLowerCase().includes(q)
+          !(r.bib_number || '').toLowerCase().includes(q) &&
+          !(r.competition_name || '').toLowerCase().includes(q)
         ) return false;
       }
       return true;
-    }).sort((a, b) => (a.rank || 999) - (b.rank || 999));
+    }).sort((a, b) => {
+      if (filter.competitionId === 'all') {
+        const ca = String(a.competition_name || '');
+        const cb = String(b.competition_name || '');
+        if (ca !== cb) return ca.localeCompare(cb);
+      }
+      const dA = String(a.category_name || '');
+      const dB = String(b.category_name || '');
+      if (dA !== dB) return dA.localeCompare(dB);
+      return (a.rank || 999) - (b.rank || 999);
+    });
 
     const totalResults = filtered.length;
     const totalPages = Math.max(1, Math.ceil(totalResults / filter.pageSize));
@@ -181,7 +186,7 @@ window.UtsavPublicLive = (function () {
     if (filter.page < 1) filter.page = 1;
     const paged = filtered.slice((filter.page - 1) * filter.pageSize, filter.page * filter.pageSize);
 
-    const winners = filtered.filter(r => r.rank && r.rank <= 3).slice(0, 3);
+    const activeCompObj = filter.competitionId !== 'all' ? comps.find(c => c.id === filter.competitionId) : null;
     const donationBuild = getDonationBuild();
     const hdrDonBtn = document.getElementById('live-header-donate-btn');
     if (hdrDonBtn) {
@@ -202,15 +207,15 @@ window.UtsavPublicLive = (function () {
       let badgeClass = 'badge-neutral';
       if (compResCount > 0 && (heatsCount === 0 || pubHeats >= heatsCount)) {
         state = 'published';
-        label = 'Results Published';
+        label = 'Results Out';
         badgeClass = 'badge-success';
       } else if (compResCount > 0) {
         state = 'ongoing';
-        label = 'In Progress';
+        label = 'Playing Now';
         badgeClass = 'badge-warning';
       } else if (heatsCount > 0) {
         state = 'ready';
-        label = 'Heats Ready';
+        label = 'Ready Soon';
         badgeClass = 'badge-accent';
       }
 
@@ -236,237 +241,195 @@ window.UtsavPublicLive = (function () {
       return true;
     });
 
+    const hasDonation = Boolean(donationBuild && donationBuild.ok);
+    if (!hasDonation && filter.activeTab === 'donate') {
+      filter.activeTab = 'results';
+    }
+
     root.innerHTML = `
-      ${donationBuild && donationBuild.ok ? `
-        <div class="card" id="live-donation-card" style="margin-bottom:14px; border-left:3px solid var(--accent);">
+      <nav class="live-underline-tabs ${hasDonation ? 'has-3-tabs' : ''}" id="live-tabs-bar" aria-label="Public View Switcher">
+        <button type="button" class="live-underline-tab ${filter.activeTab === 'results' ? 'active' : ''}" data-live-tab="results">
+          ${icon('award')} <span>Results (${totalResults})</span>
+        </button>
+        <button type="button" class="live-underline-tab ${filter.activeTab === 'schedule' ? 'active' : ''}" data-live-tab="schedule">
+          <span>Games (${remainingEvents} Left)</span>
+        </button>
+        ${hasDonation ? `
+          <button type="button" class="live-underline-tab ${filter.activeTab === 'donate' ? 'active' : ''}" data-live-tab="donate">
+            ${icon('heart')} <span>Donate</span>
+          </button>
+        ` : ''}
+      </nav>
+
+      ${filter.activeTab === 'donate' && hasDonation ? `
+        <section class="live-donation-section" id="live-donation-card">
           <div class="live-donation-body">
-            <div class="qr-frame live-donation-qr-wrap" id="live-donation-qr-box" title="Tap to enlarge Donation QR">
+            <div style="font-weight:700; font-size:1.0625rem; display:inline-flex; align-items:center; gap:6px; color:var(--accent-text);">
+              ${icon('heart')} <span>${escapeHtml(fest.donation_title || 'Festival Donation Fund')}</span>
+            </div>
+            <p style="font-size:0.84rem; color:var(--text-secondary); margin:0; line-height:1.45; max-width:360px;">
+              Scan QR or tap Donate to contribute any amount towards club &amp; prize fund.
+            </p>
+            <div class="live-donation-qr-wrap" id="live-donation-qr-box" title="Tap to enlarge Donation QR">
               <canvas id="live-donation-qr"></canvas>
             </div>
             <div class="live-donation-main">
-              <div style="display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;">
-                <div style="font-weight:700; font-size:1rem; display:inline-flex; align-items:center; gap:6px;">${icon('heart')} <span>${escapeHtml(fest.donation_title || 'Festival Donation Fund')}</span></div>
-                <span class="badge badge-accent">${donationAmount > 0 ? `₹${donationAmount}` : 'Any Amount'}</span>
-              </div>
-              <p style="font-size:0.8125rem; color:var(--text-secondary); margin:0; line-height:1.45;">
-                Your small contribution helps support athletes &amp; festival prizes — scan this QR or tap below to donate any amount.
-              </p>
-              <div style="font-size:0.75rem; color:var(--text-muted); word-break:break-word;">
-                <strong>${escapeHtml(donationBuild.payeeName)}</strong> · <span class="mono">${escapeHtml(donationBuild.upiId)}</span>
-              </div>
-              <div class="live-donation-pills">
+              <div style="font-weight:600; font-size:0.9rem;">${escapeHtml(donationBuild.payeeName)}</div>
+              <div style="font-size:0.78rem; color:var(--text-muted);" class="mono">${escapeHtml(donationBuild.upiId)}</div>
+              <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:4px;">
                 ${[0, 50, 100, 200, 500].map(amt => `
-                  <button type="button" class="filter-chip ${donationAmount === amt ? 'active' : ''}" style="padding:2px 10px; font-size:0.75rem;" data-live-don-amt="${amt}">
+                  <button type="button" class="filter-chip ${donationAmount === amt ? 'active' : ''}" data-live-don-amt="${amt}">
                     ${amt === 0 ? 'Any Amount' : `₹${amt}`}
                   </button>
                 `).join('')}
               </div>
               <div class="live-donation-actions">
-                <a href="${escapeHtml(donationBuild.uri)}" class="btn btn-primary btn-sm">Open UPI App${donationAmount > 0 ? ` (₹${donationAmount})` : ''}</a>
-                <button type="button" class="btn btn-secondary btn-sm" id="live-don-zoom-btn">Full Screen QR</button>
+                <a href="${escapeHtml(donationBuild.uri)}" class="btn btn-primary" style="border-radius:999px; padding:0 22px;">Donate via UPI${donationAmount > 0 ? ` (₹${donationAmount})` : ''}</a>
               </div>
             </div>
           </div>
-        </div>
-      ` : ''}
-
-      <div class="card" id="live-schedule-card" style="margin-bottom:16px;">
-        <div class="card-header" style="flex-wrap:wrap; gap:10px;">
-          <div style="flex:1; min-width:190px;">
-            <h3 class="card-title">Event Schedule & Remaining Games</h3>
-            <p class="card-subtitle">${publishedEvents} published · ${remainingEvents} remaining / upcoming (${totalEvents} total)</p>
-          </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        </section>
+      ` : filter.activeTab === 'schedule' ? `
+        <section id="live-schedule-card">
+          <div style="padding:12px 16px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--border-subtle);">
+            <div>
+              <div style="font-weight:700; font-size:0.9375rem;">Event Schedule & Remaining Games</div>
+              <div style="font-size:0.75rem; color:var(--text-muted);">${remainingEvents} remaining · ${publishedEvents} finished</div>
+            </div>
             <div class="chips-scroller">
               <button type="button" class="filter-chip ${filter.schedule === 'all' ? 'active' : ''}" data-live-sched-filter="all">All (${totalEvents})</button>
               <button type="button" class="filter-chip ${filter.schedule === 'remaining' ? 'active' : ''}" data-live-sched-filter="remaining">Remaining (${remainingEvents})</button>
               <button type="button" class="filter-chip ${filter.schedule === 'published' ? 'active' : ''}" data-live-sched-filter="published">Published (${publishedEvents})</button>
             </div>
-            <button type="button" class="btn btn-sm btn-secondary" id="live-sched-toggle">${filter.scheduleOpen ? 'Hide' : 'Show'}</button>
           </div>
-        </div>
-        ${filter.scheduleOpen ? `
-          <div class="card-body">
-            ${visibleSchedule.length === 0 ? `
-              <div style="text-align:center; padding:16px; color:var(--text-secondary); font-size:0.875rem;">
-                No competitions match this schedule filter.
-              </div>
-            ` : `
-              <div class="live-schedule-grid">
-                ${visibleSchedule.map(ev => {
-                  const c = ev.comp;
-                  const gLabel = c.gender_rule === 'male' ? 'Boys / Men' : c.gender_rule === 'female' ? 'Girls / Women' : 'All Genders';
-                  const divNames = ev.catsForComp.map(ct => ct.name).slice(0, 2).join(', ') + (ev.catsForComp.length > 2 ? ` +${ev.catsForComp.length - 2}` : '');
-                  const timeVenue = [c.schedule_time, c.venue_spot, gLabel].filter(Boolean).join(' · ');
-                  const isSelected = filter.competitionId === c.id;
-                  return `
-                    <button type="button" class="live-sched-item" data-live-pick-comp="${c.id}" style="border:1px solid ${isSelected ? 'var(--accent)' : 'var(--border-subtle)'}; background:${isSelected ? 'var(--accent-subtle, var(--bg-surface-subtle))' : 'var(--bg-surface-subtle)'};">
-                      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; width:100%;">
-                        <div style="font-weight:600; font-size:0.875rem; color:var(--text-primary); min-width:0;">
-                          ${escapeHtml(c.name)}
-                          ${c.name_bn && c.name_bn !== c.name ? `<div style="font-size:0.75rem; font-weight:500; color:var(--text-secondary);">${escapeHtml(c.name_bn)}</div>` : ''}
-                        </div>
-                        <span class="badge ${ev.badgeClass}" style="flex-shrink:0;">${ev.label}</span>
+
+          ${visibleSchedule.length === 0 ? `
+            <div style="text-align:center; padding:32px 16px; color:var(--text-secondary); font-size:0.875rem;">
+              No games match this filter right now.
+            </div>
+          ` : `
+            <div class="live-sched-list">
+              ${visibleSchedule.map(ev => {
+                const c = ev.comp;
+                const gLabel = c.gender_rule === 'male' ? 'Boys / Men' : c.gender_rule === 'female' ? 'Girls / Women' : 'All Genders';
+                const timeVenue = [c.schedule_time, c.venue_spot, gLabel].filter(Boolean).join(' · ');
+                return `
+                  <button type="button" class="live-sched-row" data-live-pick-comp="${c.id}">
+                    <div style="min-width:0; flex:1;">
+                      <div style="font-weight:600; font-size:0.9375rem; color:var(--text-primary);">
+                        ${escapeHtml(c.name)}
+                        ${c.is_team_event ? `<span class="badge badge-info" style="font-size:0.68rem; margin-left:4px;">Team</span>` : ''}
+                        ${c.name_bn && c.name_bn !== c.name ? `<span style="font-size:0.78rem; font-weight:500; color:var(--text-secondary);"> · ${escapeHtml(c.name_bn)}</span>` : ''}
                       </div>
-                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; width:100%; font-size:0.75rem;">
-                        <span style="color:var(--text-secondary);">${escapeHtml(timeVenue)}</span>
-                        <span style="font-weight:600; color:${ev.state === 'published' ? 'var(--success-text, var(--success))' : 'var(--text-muted)'};">
-                          ${ev.compResCount > 0 ? `${ev.compResCount} published` : (ev.heatsCount > 0 ? `${ev.heatsCount} heat(s) ready` : 'Yet to start')}
-                        </span>
-                      </div>
-                      ${divNames ? `<div style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(divNames)}${isSelected ? ' · Filtering results' : ''}</div>` : ''}
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-            `}
+                      <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">${escapeHtml(timeVenue)}</div>
+                    </div>
+                    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0;">
+                      <span class="badge ${ev.badgeClass}">${ev.label}</span>
+                      <span style="font-size:0.72rem; font-weight:600; color:${ev.state === 'published' ? 'var(--accent-text)' : 'var(--text-muted)'};">
+                        ${ev.compResCount > 0 ? 'See Winners →' : (ev.heatsCount > 0 ? `${ev.heatsCount} heat(s)` : 'Scheduled')}
+                      </span>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </section>
+      ` : `
+        <div class="live-filter-strip">
+          <div class="chips-scroller">
+            <button type="button" class="filter-chip ${filter.competitionId === 'all' ? 'active' : ''}" data-live-comp-chip="all">All Games</button>
+            ${eventStatuses.filter(ev => ev.compResCount > 0 || filter.competitionId === ev.comp.id).map(ev => `
+              <button type="button" class="filter-chip ${filter.competitionId === ev.comp.id ? 'active' : ''}" data-live-comp-chip="${ev.comp.id}">
+                ${escapeHtml(ev.comp.name)} (${ev.compResCount})
+              </button>
+            `).join('')}
           </div>
-        ` : ''}
-      </div>
 
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-body" style="padding:12px 14px;">
-          <div class="form-grid-3">
-            <div class="form-group">
-              <label class="form-label">Competition</label>
-              <select id="live-sel-comp" class="form-select">
-                <option value="all">All Competitions (${comps.length})</option>
-                ${eventStatuses.map(ev => `<option value="${ev.comp.id}" ${filter.competitionId === ev.comp.id ? 'selected' : ''}>${escapeHtml(ev.comp.name)} (${ev.label})</option>`).join('')}
-              </select>
+          ${compCats.length > 1 && filter.competitionId !== 'all' ? `
+            <div class="chips-scroller">
+              <button type="button" class="filter-chip ${filter.categoryId === 'all' ? 'active' : ''}" data-live-cat-chip="all">All Divisions</button>
+              ${compCats.map(ct => `
+                <button type="button" class="filter-chip ${filter.categoryId === ct.id ? 'active' : ''}" data-live-cat-chip="${ct.id}">
+                  ${escapeHtml(ct.name)}
+                </button>
+              `).join('')}
             </div>
-            <div class="form-group">
-              <label class="form-label">Category</label>
-              <select id="live-sel-cat" class="form-select">
-                <option value="all">All Categories</option>
-                ${compCats.map(ct => `<option value="${ct.id}" ${filter.categoryId === ct.id ? 'selected' : ''}>${escapeHtml(ct.name)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Search Athlete / Bib #</label>
-              <div class="input-icon-wrap">
-                ${icon('search')}
-                <input type="text" id="live-search" class="form-control" placeholder="Search name or Bib..." value="${escapeHtml(filter.search)}">
-              </div>
-            </div>
+          ` : ''}
+
+          <div class="input-icon-wrap live-search-pill">
+            ${icon('search')}
+            <input type="text" id="live-search" class="form-control" placeholder="Search player name or Bib..." value="${escapeHtml(filter.search)}">
           </div>
         </div>
-      </div>
 
-      ${winners.length ? `
-        <div class="podium-grid">
-          ${winners.map(w => {
-            const tier = w.rank === 1 ? 'gold' : w.rank === 2 ? 'silver' : 'bronze';
-            const rankClass = w.rank === 1 ? 'rank-1' : w.rank === 2 ? 'rank-2' : 'rank-3';
-            return `
-              <div class="podium-card ${tier}">
-                <span class="rank-medal ${rankClass}" style="width:36px; height:36px; font-size:0.9375rem;">#${w.rank}</span>
-                <div style="min-width:0; flex:1;">
-                  <div style="font-weight:600; font-size:0.9375rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(w.participant_name || '—')}</div>
-                  <div style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(w.competition_name || '')} · ${escapeHtml(w.category_name || '')}</div>
-                  <div style="margin-top:4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span class="mono" style="font-size:0.8125rem; font-weight:600;">${escapeHtml(w.raw_value || 'Ranked')}</span>
-                    <span class="mono" style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(w.bib_number || '')}</span>
-                    ${w.prize_photo_url ? `<button type="button" class="btn btn-sm btn-secondary" data-live-photo="${w.result_id}" style="padding:2px 8px; min-height:24px; font-size:0.72rem;" title="View Prize Photo" aria-label="View Prize Photo">${icon('image')} Photo</button>` : ''}
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      ` : ''}
-
-      <div class="card" id="live-results-card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">Published Official Standings</h3>
-            <p class="card-subtitle">Verified live outcomes (${filter.pageSize} per page)</p>
-          </div>
-          <span class="badge badge-success"><span class="badge-dot"></span>${totalResults} Published</span>
-        </div>
-
-        ${totalResults === 0 ? emptyState({
-          iconName: 'award',
-          title: 'No published results match',
-          desc: 'Results appear here once controllers finalize and publish each heat.'
-        }) : `
-          <div class="table-wrap desktop-table-only">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Rank</th>
-                  <th>Bib #</th>
-                  <th>Participant</th>
-                  <th>Competition</th>
-                  <th>Category</th>
-                  <th>Phase / Heat</th>
-                  <th>Result</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${paged.map(r => {
+        <section id="live-results-card">
+          ${totalResults === 0 ? emptyState({
+            iconName: 'award',
+            title: 'No results published yet',
+            desc: 'Check Games tab or refresh once results are published.'
+          }) : `
+            <div>
+              ${(() => {
+                let lastGroupKey = '';
+                return paged.map(r => {
+                  const groupKey = `${r.competition_id || ''}::${r.category_id || ''}`;
+                  const showGroupHeader = groupKey !== lastGroupKey;
+                  lastGroupKey = groupKey;
                   const rankClass = r.rank === 1 ? 'rank-1' : r.rank === 2 ? 'rank-2' : r.rank === 3 ? 'rank-3' : 'rank-other';
+                  const hasPhoto = Boolean(r.rank && r.rank <= 3 && r.prize_photo_url);
+                  const members = Array.isArray(r.team_members) ? r.team_members : [];
                   return `
-                    <tr>
-                      <td>
-                        ${r.rank ? `
-                          <div style="display:flex; align-items:center; gap:6px;">
-                            <span class="rank-medal ${rankClass}">#${r.rank}</span>
-                            ${r.is_tied ? `<span class="badge badge-warning">Tie</span>` : ''}
-                            ${r.rank <= 3 && r.prize_photo_url ? `<button type="button" class="btn btn-sm btn-secondary" data-live-photo="${r.result_id}" style="padding:2px 7px; min-height:24px;" title="View Prize Photo" aria-label="View Prize Photo">${icon('image')}</button>` : ''}
+                    ${showGroupHeader ? `
+                      <div class="live-group-header">
+                        <div class="live-group-title">
+                          ${icon('award')}
+                          <span>${escapeHtml(r.competition_name || 'Game')}</span>
+                          ${r.is_team_event ? `<span class="badge badge-info" style="font-size:0.68rem;">Team</span>` : ''}
+                          ${r.category_name ? `<span class="live-group-div">${escapeHtml(r.category_name)}</span>` : ''}
+                        </div>
+                        ${!activeCompObj ? `<button type="button" style="font-size:0.74rem; color:var(--accent-text); font-weight:700; flex-shrink:0;" data-live-comp-chip="${r.competition_id}">View All →</button>` : ''}
+                      </div>
+                    ` : ''}
+                    <div class="live-leaderboard-row">
+                      <div class="live-leaderboard-left">
+                        ${r.rank ? `<span class="rank-medal ${rankClass}" style="min-width:34px; height:34px; font-size:0.82rem;">#${r.rank}${r.is_tied ? 'T' : ''}</span>` : statusBadge(r.status)}
+                        <div style="min-width:0; flex:1;">
+                          <div class="cell-primary" style="font-size:0.9375rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(r.participant_name || '—')}${members.length > 0 ? ` <span class="badge badge-info" style="font-size:0.65rem; padding:1px 6px; margin-left:4px;">Team · ${members.length}</span>` : ''}</div>
+                          <div class="cell-sub" style="display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:2px;">
+                            ${!activeCompObj ? `<span class="live-game-tag">${escapeHtml(r.competition_name || 'Game')}</span>` : ''}
+                            <span>${r.category_name ? `${escapeHtml(r.category_name)} · ` : ''}<span class="mono">${escapeHtml(r.bib_number || '')}</span></span>
                           </div>
-                        ` : '—'}
-                      </td>
-                      <td class="mono" style="font-size:0.8125rem;">${escapeHtml(r.bib_number || '—')}</td>
-                      <td class="cell-primary">${escapeHtml(r.participant_name || '—')}</td>
-                      <td>${escapeHtml(r.competition_name || '—')}</td>
-                      <td>${escapeHtml(r.category_name || '—')}</td>
-                      <td style="font-size:0.8125rem; color:var(--text-secondary);">${escapeHtml(r.phase_name || '')} · ${escapeHtml(r.heat_name || '')}</td>
-                      <td class="mono" style="font-weight:600;">${escapeHtml(r.raw_value || '—')}</td>
-                      <td>${statusBadge(r.status === 'completed' ? 'published' : r.status)}</td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
-
-          <div class="mobile-cards-list">
-            ${paged.map(r => {
-              const rankClass = r.rank === 1 ? 'rank-1' : r.rank === 2 ? 'rank-2' : r.rank === 3 ? 'rank-3' : 'rank-other';
-              return `
-                <div class="mobile-item-card">
-                  <div class="mobile-item-top">
-                    <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                      ${r.rank ? `<span class="rank-medal ${rankClass}">#${r.rank}${r.is_tied ? 'T' : ''}</span>` : statusBadge(r.status)}
-                      <div style="min-width:0;">
-                        <div class="cell-primary">${escapeHtml(r.participant_name || '—')}</div>
-                        <div class="cell-sub mono">${escapeHtml(r.bib_number || '')} · ${escapeHtml(r.competition_name || '')}</div>
+                          ${members.length > 0 ? `<div class="cell-sub" style="margin-top:2px; font-size:0.75rem; color:var(--text-secondary);">Members: ${escapeHtml(members.join(', '))}</div>` : ''}
+                        </div>
+                      </div>
+                      <div class="live-leaderboard-right">
+                        <span class="live-score-text">${escapeHtml(r.raw_value || (r.status || '').toUpperCase() || '—')}</span>
+                        ${hasPhoto ? `
+                          <button type="button" class="live-photo-thumb-btn" data-live-photo="${r.result_id}" title="Tap to view prize photo" aria-label="View Prize Photo">
+                            <img src="${escapeHtml(r.prize_photo_url)}" alt="${escapeHtml(r.participant_name || 'Prize Photo')}">
+                            <span class="live-photo-badge">${icon('image')} Photo</span>
+                          </button>
+                        ` : ''}
                       </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                      ${r.rank && r.rank <= 3 && r.prize_photo_url ? `<button type="button" class="btn btn-sm btn-secondary" data-live-photo="${r.result_id}" style="padding:2px 7px; min-height:24px;" title="View Prize Photo" aria-label="View Prize Photo">${icon('image')}</button>` : ''}
-                      <strong class="mono" style="font-size:1rem;">${escapeHtml(r.raw_value || (r.status || '').toUpperCase())}</strong>
-                    </div>
-                  </div>
-                  <div class="cell-sub">${escapeHtml(r.category_name || '')} · ${escapeHtml(r.heat_name || '')}</div>
-                </div>
-              `;
-            }).join('')}
-          </div>
+                  `;
+                }).join('');
+              })()}
+            </div>
 
-          ${totalResults > filter.pageSize ? paginationHtml({ total: totalResults, page: filter.page, pageSize: filter.pageSize }) : ''}
-        `}
-      </div>
+            ${totalResults > filter.pageSize ? paginationHtml({ total: totalResults, page: filter.page, pageSize: filter.pageSize }) : ''}
+          `}
+        </section>
+      `}
     `;
 
-    if (donationBuild && donationBuild.ok && window.UtsavQR) {
+    if (hasDonation && filter.activeTab === 'donate' && window.UtsavQR) {
       const donCan = root.querySelector('#live-donation-qr');
-      if (donCan) window.UtsavQR.renderToCanvas(donCan, donationBuild.uri, { size: 164 });
+      if (donCan) window.UtsavQR.renderToCanvas(donCan, donationBuild.uri, { size: 196 });
     }
 
     root.querySelector('#live-donation-qr-box')?.addEventListener('click', openDonationModal);
-    root.querySelector('#live-don-zoom-btn')?.addEventListener('click', openDonationModal);
 
     root.querySelectorAll('[data-live-photo]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -495,15 +458,15 @@ window.UtsavPublicLive = (function () {
       });
     });
 
-    root.querySelector('#live-sched-toggle')?.addEventListener('click', () => {
-      filter.scheduleOpen = !filter.scheduleOpen;
-      render();
+    root.querySelectorAll('[data-live-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setTab(btn.dataset.liveTab);
+      });
     });
 
     root.querySelectorAll('[data-live-sched-filter]').forEach(btn => {
       btn.addEventListener('click', () => {
         filter.schedule = btn.dataset.liveSchedFilter;
-        filter.scheduleOpen = true;
         render();
       });
     });
@@ -511,17 +474,33 @@ window.UtsavPublicLive = (function () {
     root.querySelectorAll('[data-live-pick-comp]').forEach(btn => {
       btn.addEventListener('click', () => {
         const picked = btn.dataset.livePickComp;
-        filter.competitionId = filter.competitionId === picked ? 'all' : picked;
+        filter.competitionId = picked;
         filter.categoryId = 'all';
         filter.page = 1;
+        filter.activeTab = 'results';
         render();
         root.querySelector('#live-results-card')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       });
     });
 
-    root.querySelector('#live-sel-comp').addEventListener('change', (e) => { filter.competitionId = e.target.value; filter.categoryId = 'all'; filter.page = 1; render(); });
-    root.querySelector('#live-sel-cat').addEventListener('change', (e) => { filter.categoryId = e.target.value; filter.page = 1; render(); });
-    root.querySelector('#live-search').addEventListener('input', (e) => {
+    root.querySelectorAll('[data-live-comp-chip]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filter.competitionId = btn.dataset.liveCompChip;
+        filter.categoryId = 'all';
+        filter.page = 1;
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-live-cat-chip]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filter.categoryId = btn.dataset.liveCatChip;
+        filter.page = 1;
+        render();
+      });
+    });
+
+    root.querySelector('#live-search')?.addEventListener('input', (e) => {
       filter.search = e.target.value;
       filter.page = 1;
       render();
@@ -541,7 +520,7 @@ window.UtsavPublicLive = (function () {
     });
   }
 
-  return { init };
+  return { init, setTab };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

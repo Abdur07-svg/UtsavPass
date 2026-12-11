@@ -83,10 +83,14 @@ window.UtsavPages.participants = (function () {
                     const cls = meta && meta.totalAttempts > 1 ? 'badge-accent' : 'badge-neutral';
                     return `<span class="badge ${cls}">${escapeHtml(compObj.name)}${escapeHtml(multiTxt)}</span>`;
                   }).filter(Boolean).join('');
+                  const membersList = Array.isArray(p.teamMembers) ? p.teamMembers : [];
                   return `
                     <tr>
                       <td class="mono" style="font-weight:600; font-size:0.8125rem;">${escapeHtml(p.bibNumber)}</td>
-                      <td><div class="cell-primary">${escapeHtml(p.name)}</div><div class="cell-sub">${escapeHtml(p.village || 'Local')}</div></td>
+                      <td>
+                        <div class="cell-primary">${escapeHtml(p.name)}${membersList.length > 0 ? ` <span class="badge badge-info" style="margin-left:4px;">Team · ${membersList.length}</span>` : ''}</div>
+                        <div class="cell-sub">${escapeHtml(membersList.length > 0 ? membersList.join(', ') : (p.village || 'Local'))}</div>
+                      </td>
                       <td><div class="cell-primary">${escapeHtml(p.ageCategory || `${p.age} yrs`)}</div></td>
                       <td style="text-transform:capitalize;">${escapeHtml(p.gender)}</td>
                       <td class="mono" style="font-size:0.8125rem;">${escapeHtml(p.phone || 'Not provided')}</td>
@@ -108,12 +112,14 @@ window.UtsavPages.participants = (function () {
             ${paged.map(p => {
               const pRegs = regs.filter(r => r.participantId === p.id);
               const repeatMeta = pRegs.map(r => attemptMeta.byRegId.get(r.id)).find(m => m && m.totalAttempts > 1);
+              const membersList = Array.isArray(p.teamMembers) ? p.teamMembers : [];
               return `
                 <div class="mobile-item-card">
                   <div class="mobile-item-top">
                     <div>
-                      <div class="cell-primary">${escapeHtml(p.name)}</div>
+                      <div class="cell-primary">${escapeHtml(p.name)}${membersList.length > 0 ? ` <span class="badge badge-info" style="margin-left:4px;">Team · ${membersList.length}</span>` : ''}</div>
                       <div class="cell-sub mono">${escapeHtml(p.bibNumber)} · ${escapeHtml(p.ageCategory || `${p.age} yrs`)} · ${escapeHtml(p.gender)}${repeatMeta ? ` · ${repeatMeta.playedCount}/${repeatMeta.totalAttempts} played (${repeatMeta.remainingCount} left)` : ''}</div>
+                      ${membersList.length > 0 ? `<div class="cell-sub">${escapeHtml(membersList.join(', '))}</div>` : ''}
                     </div>
                     <span class="badge badge-accent">${pRegs.length} events</span>
                   </div>
@@ -200,6 +206,7 @@ window.UtsavPages.participants = (function () {
           <div class="detail-row"><span class="detail-key">Gender</span><span class="detail-val" style="text-transform:capitalize;">${escapeHtml(part.gender)}</span></div>
           <div class="detail-row"><span class="detail-key">Mobile Number</span><span class="detail-val mono">${escapeHtml(part.phone || 'Not provided')}</span></div>
           <div class="detail-row"><span class="detail-key">Locality</span><span class="detail-val">${escapeHtml(part.village || '—')}</span></div>
+          ${Array.isArray(part.teamMembers) && part.teamMembers.length > 0 ? `<div class="detail-row"><span class="detail-key">Team Members (${part.teamMembers.length})</span><span class="detail-val">${escapeHtml(part.teamMembers.join(', '))}</span></div>` : ''}
         </div>
         <h4 style="font-size:0.875rem; font-weight:600; margin-bottom:8px;">Enrolled Competitions (${pRegs.length})</h4>
         <div style="display:flex; flex-direction:column; gap:8px;">

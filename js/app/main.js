@@ -289,13 +289,6 @@ window.UtsavMain = (function () {
     if (notifDot) notifDot.style.display = unread > 0 ? 'block' : 'none';
     renderNotificationsMenu();
 
-    const themeBtn = document.getElementById('topbar-theme-btn');
-    if (themeBtn) {
-      const isDark = window.UtsavStore.getTheme() === 'dark';
-      themeBtn.innerHTML = icon(isDark ? 'sun' : 'moon');
-      themeBtn.title = isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme';
-    }
-
     const user = state.currentUser || { initials: 'MC', name: 'Main Controller', role: 'Main Controller' };
     const profAvatar = document.getElementById('topbar-profile-avatar');
     const profName = document.getElementById('topbar-profile-name');
@@ -402,12 +395,6 @@ window.UtsavMain = (function () {
     });
   }
 
-  function handleThemeToggle() {
-    const next = window.UtsavStore.toggleTheme();
-    refreshShellHeader();
-    toast('Theme Updated', `Switched to ${next === 'dark' ? 'Dark' : 'Light'} mode.`, 'info', 2000);
-  }
-
   function bindShellEvents() {
     const shell = document.getElementById('app-shell');
 
@@ -441,8 +428,6 @@ window.UtsavMain = (function () {
       shell.classList.remove('sidebar-collapsed');
       window.UtsavStore.setSidebarCollapsed(false);
     });
-
-    document.getElementById('topbar-theme-btn')?.addEventListener('click', handleThemeToggle);
 
     const notifDd = document.getElementById('notif-dropdown');
     const profileDd = document.getElementById('profile-dropdown');
@@ -548,8 +533,7 @@ window.UtsavMain = (function () {
   return {
     init,
     navigate,
-    refreshShellHeader,
-    handleThemeToggle
+    refreshShellHeader
   };
 })();
 

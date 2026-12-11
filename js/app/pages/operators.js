@@ -198,10 +198,7 @@ window.UtsavPages.operators = (function () {
                 </button>
                 ${op.tokenStatus === 'active'
                   ? `<button type="button" class="btn btn-sm btn-danger-outline" data-revoke-op="${op.id}">Revoke</button>`
-                  : ''}
-                <button type="button" class="btn btn-sm btn-danger-outline" data-del-op="${op.id}" title="Delete Operator">
-                  ${icon('trash')} Delete
-                </button>
+                  : `<button type="button" class="btn btn-sm btn-danger-outline" data-del-op="${op.id}" title="Delete Operator">${icon('trash')} Delete</button>`}
               </div>
             </div>
           `;
@@ -210,7 +207,7 @@ window.UtsavPages.operators = (function () {
     `;
 
     container.querySelectorAll('canvas[data-op-qr]').forEach(canvas => {
-      window.UtsavQR.renderToCanvas(canvas, canvas.dataset.qrUrl, { size: 120 });
+      window.UtsavQR.renderToCanvas(canvas, canvas.dataset.qrUrl, { size: 136 });
     });
 
     container.querySelector('[data-go-live-qr]').addEventListener('click', () => {

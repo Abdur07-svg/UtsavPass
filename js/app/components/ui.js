@@ -44,7 +44,7 @@ window.UtsavUI = (function () {
 
   function statusBadge(status) {
     const map = {
-      active: ['badge-success', 'Active'],
+      active: ['badge-success live-pulse-badge', 'Active'],
       completed: ['badge-info', 'Completed'],
       upcoming: ['badge-neutral', 'Upcoming'],
       scheduled: ['badge-neutral', 'Scheduled'],

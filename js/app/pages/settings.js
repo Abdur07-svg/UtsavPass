@@ -7,7 +7,6 @@ window.UtsavPages.settings = (function () {
   function render(container) {
     const fest = window.UtsavStore.getActiveFestival();
     const user = window.UtsavStore.getState().currentUser || { name: 'Main Controller', email: '', role: 'Main Controller' };
-    const theme = window.UtsavStore.getTheme();
     const isDemo = window.UtsavStore.isDemoMode();
 
     const upiPreview = fest.upiId
@@ -177,23 +176,6 @@ window.UtsavPages.settings = (function () {
             <div class="detail-row"><span class="detail-key">Festival Scope Role</span><span class="detail-val"><span class="badge badge-accent">${escapeHtml(user.role)}</span></span></div>
           </div>
         </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Appearance & Interface</h3>
-          </div>
-          <div class="card-body" style="display:flex; flex-direction:column; gap:14px;">
-            <div style="display:flex; align-items:center; justify-content:space-between;">
-              <div>
-                <div style="font-weight:500; font-size:0.875rem;">Color Theme</div>
-                <div style="font-size:0.8125rem; color:var(--text-secondary);">Switch between crisp Light mode and Obsidian Dark mode</div>
-              </div>
-              <button type="button" class="btn btn-secondary" id="settings-theme-btn">
-                ${icon(theme === 'dark' ? 'sun' : 'moon')} ${theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
-              </button>
-            </div>
-          </div>
-        </div>
       </form>
     `;
 
@@ -291,11 +273,6 @@ window.UtsavPages.settings = (function () {
         toast('Settings Saved', 'Festival settings, Fee UPI, and Donation QR details saved cleanly.', 'success');
       }
       window.UtsavMain.refreshShellHeader();
-      render(container);
-    });
-
-    container.querySelector('#settings-theme-btn').addEventListener('click', () => {
-      window.UtsavMain.handleThemeToggle();
       render(container);
     });
 

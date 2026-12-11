@@ -220,8 +220,9 @@ window.UtsavPages.heats = (function () {
                 <div style="display:flex; align-items:center; gap:10px; min-width:0;">
                   <span class="lane-pill">${l.lane}</span>
                   <div style="min-width:0;">
-                    <div style="font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p ? p.name : 'Unknown')}</div>
+                    <div style="font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p ? p.name : 'Unknown')}${p?.teamMembers?.length ? ` <span class="badge badge-info" style="font-size:0.65rem; padding:1px 6px;">Team · ${p.teamMembers.length}</span>` : ''}</div>
                     <div style="font-size:0.75rem; color:var(--text-muted);" class="mono">${escapeHtml(p ? p.bibNumber : '')}${r && r.rank ? ` · Rank #${r.rank}` : ''}${meta && meta.totalAttempts > 1 ? ` · Attempt #${meta.attemptNumber}/${meta.totalAttempts}` : ''}</div>
+                    ${p?.teamMembers?.length ? `<div style="font-size:0.72rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(p.teamMembers.join(', '))}</div>` : ''}
                   </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">

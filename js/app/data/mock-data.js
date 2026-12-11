@@ -237,6 +237,30 @@ window.UtsavMockData = (function () {
           venueSpot: 'Central Lawn',
           description: 'Count-based marble picking event with 40 demo players.'
         },
+        {
+          id: 'comp_tug',
+          festivalId: 'fest_2026',
+          code: 'COMP-TUG',
+          name: 'Tug of War (দড়ি টানাটানি)',
+          group: 'Team Sports',
+          status: 'active',
+          isPaid: false,
+          feeAmount: 0,
+          isTeamEvent: true,
+          teamSizeMin: 4,
+          teamSizeMax: 8,
+          capacity: 24,
+          minAge: 10,
+          maxAge: 60,
+          genderRule: 'all',
+          resultUnit: 'manual_rank',
+          rankingOrder: 'asc',
+          openDate: '2026-02-20',
+          closeDate: '2026-03-15',
+          scheduleTime: '04:00 PM',
+          venueSpot: 'Main Ground',
+          description: 'Group / Team tug of war event (4 to 8 members per team).'
+        },
 
         {
           id: 'comp_2025_200m',
@@ -300,6 +324,7 @@ window.UtsavMockData = (function () {
 
         { id: 'cat_mc_women', festivalId: 'fest_2026', competitionId: 'comp_musical', name: 'Women & Girls (8–45 Years)', minAge: 8, maxAge: 45, gender: 'female', capacity: 45 },
         { id: 'cat_marble_open', festivalId: 'fest_2026', competitionId: 'comp_marble', name: 'Open All (5–65 Years)', minAge: 5, maxAge: 65, gender: 'all', capacity: 60 },
+        { id: 'cat_tug_open', festivalId: 'fest_2026', competitionId: 'comp_tug', name: 'Open Teams (10–60 Years)', minAge: 10, maxAge: 60, gender: 'all', capacity: 24 },
 
         { id: 'cat_25_200_open', festivalId: 'fest_2025', competitionId: 'comp_2025_200m', name: 'Youth Open (12–22 Years)', minAge: 12, maxAge: 22, gender: 'all', capacity: 40 },
         { id: 'cat_25_hari_open', festivalId: 'fest_2025', competitionId: 'comp_2025_hari', name: 'Open Adults (14–60 Years)', minAge: 14, maxAge: 60, gender: 'all', capacity: 50 }
